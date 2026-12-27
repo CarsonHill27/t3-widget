@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace T3Widget;
@@ -16,16 +17,30 @@ public sealed class WidgetWindow : Window
 {
     private const int MaxAgents = 8;
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private static readonly Brush Surface = Hex("#1C1F2B"), Track = Hex("#313647"), Line = Hex("#2A2E3D");
-    private static readonly Brush Ink = Hex("#E9EBF3"), Soft = Hex("#9BA2B8"), Gauge = Hex("#B9C3E6");
-    private static readonly Brush Amber = Hex("#F5B83D"), AmberInk = Hex("#2B1D00");
-    private static readonly Brush Sky = Hex("#5DB9F2"), Green = Hex("#4CCB92"), Red = Hex("#F2705F");
 
-    private readonly StackPanel _body = new() { Margin = new Thickness(16, 14, 16, 12) };
+    private readonly StackPanel _body = new() { Margin = new Thickness(16, 10, 16, 12) };
+    private readonly StackPanel _usage = new(), _agents = new();
+    private readonly TextBlock _headline = new() { FontSize = 18, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _subline = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+    private readonly Border _ledge = new() { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 0, 0, 12) };
+    private readonly Border _divider = new() { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 2, 0, 8) };
+    private readonly Cat _cat = new();
+    private readonly Border _catBox;
+    private readonly Confetti _confetti = new();
+    private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly List<WorkingDots> _dots = [];
+    private readonly Dictionary<string, double> _shown = [];
+
+    private Theme _theme = Theme.Named(Settings.Current.Theme);
+    private Snapshot? _last;
+    private DateTime _happyUntil;
     private string _drawn = "";
     private IntPtr _handle;
 
     public bool IsAlive => IsWindow(_handle);
+
+    // Windows' "Animation effects" setting.
+    private static bool Animate => SystemParameters.ClientAreaAnimation;
 
     public WidgetWindow()
     {
@@ -36,125 +51,249 @@ public sealed class WidgetWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         ShowActivated = false;
-        Background = Surface;
         FontFamily = new FontFamily("Bahnschrift, Segoe UI");
         FontSize = 13;
-        Foreground = Ink;
         Topmost = Settings.Current.OnTop;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        Content = _body;
+
+        _catBox = new Border { Child = _cat, Tag = "cat", Cursor = Cursors.Hand, Margin = new Thickness(-3, 0, 9, 0), ToolTip = "Pet the cat" };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(_headline);
+        words.Children.Add(_subline);
+        var header = new Grid { MinHeight = 51 };
+        header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(words, 1);
+        header.Children.Add(_catBox);
+        header.Children.Add(words);
+        foreach (var part in new UIElement[] { header, _ledge, _usage, _divider, _agents }) _body.Children.Add(part);
+        var root = new Grid();
+        root.Children.Add(_body);
+        root.Children.Add(_confetti);
+        Content = root;
+
         ContextMenu = BuildMenu();
         WindowStartupLocation = WindowStartupLocation.Manual;
         PlaceOnScreen();
         MouseLeftButtonDown += DragOrOpen;
         SourceInitialized += (_, _) => AttachToDesktop();
+        _ticker.Tick += (_, _) => Tick();
+        if (Animate) _ticker.Start();
+        Closed += (_, _) => _ticker.Stop();
+        ApplyTheme(_theme);
     }
 
     // ---- Drawing ----
 
+    public void ApplyTheme(Theme theme)
+    {
+        _theme = theme;
+        Background = Paint(theme.Surface);
+        Foreground = _headline.Foreground = Paint(theme.Ink);
+        _subline.Foreground = Paint(theme.Soft);
+        _ledge.Background = _divider.Background = Paint(theme.Track);
+        MenuStyle.Apply(ContextMenu, theme);
+        _drawn = "";
+        if (_last is { } last) Render(last);
+    }
+
     public void Render(Snapshot s)
     {
         var now = DateTimeOffset.Now;
+        if (_last is { } before && JustFinished(before, s)) Celebrate();
+        _last = s;
+
         // Redraw only when something visible changed, so tooltips and CPU are left alone.
         var key = JsonSerializer.Serialize(new
         {
             s.Usage, s.T3Running, Minute = now.ToString("HHmm"),
             Agents = s.Agents.Select(a => new { a, Text = Format.Status(a, now) }),
         });
+        UpdateCat();
         if (key == _drawn) return;
         _drawn = key;
-        _body.Children.Clear();
+        _usage.Children.Clear();
+        _agents.Children.Clear();
+        _dots.Clear();
 
+        (_headline.Text, _subline.Text) = Summary(s, now);
         foreach (var provider in s.Usage) AddProvider(provider, now);
-        if (s.Usage.Count == 0) _body.Children.Add(Label("No usage limits found. Open T3 Code to load them.", Soft, wrap: true));
+        if (s.Usage.Count == 0) _usage.Children.Add(Label("No usage limits found. Open T3 Code to load them.", _theme.Soft, wrap: true, bottom: 10));
 
-        _body.Children.Add(new Border { Height = 1, Background = Line, Margin = new Thickness(-16, 4, -16, 8) });
-
-        foreach (var agent in s.Agents.Take(MaxAgents)) _body.Children.Add(AgentRow(agent, now));
-        if (s.Agents.Count == 0) _body.Children.Add(Label("No open threads.", Soft));
-        if (s.Agents.Count > MaxAgents) _body.Children.Add(Label($"{s.Agents.Count - MaxAgents} more in T3 Code", Soft, 12, top: 4));
-
-        if (!s.T3Running)
-            _body.Children.Add(Label("T3 Code is closed. This is the last known state.", Amber, 12, top: 8, wrap: true));
-        else if (s.Usage.Max(u => u.CheckedAt) is { } at)
-            _body.Children.Add(Label($"Usage checked {Format.Span(now - at)} ago", Soft, 11, top: 8));
+        foreach (var agent in s.Agents.Take(MaxAgents)) _agents.Children.Add(AgentRow(agent, now));
+        if (s.Agents.Count == 0) _agents.Children.Add(Label("No open threads. Start one in T3 Code and it shows up here.", _theme.Soft, wrap: true));
+        if (s.Agents.Count > MaxAgents) _agents.Children.Add(Label($"{s.Agents.Count - MaxAgents} more in T3 Code", _theme.Soft, 12, top: 4));
+        if (s.Usage.Max(u => u.CheckedAt) is { } at)
+            _agents.Children.Add(Label($"Usage checked {Format.Span(now - at)} ago", _theme.Soft, 11, top: 8));
     }
 
     public void RenderProblem(string message)
     {
         if (_drawn == message) return;
         _drawn = message;
-        _body.Children.Clear();
-        _body.Children.Add(Label("Can't read T3 Code's data. Trying again every 2 seconds.", Ink, wrap: true));
-        _body.Children.Add(Label(message, Soft, 11, top: 4, wrap: true));
+        _usage.Children.Clear();
+        _agents.Children.Clear();
+        _dots.Clear();
+        _headline.Text = "Can't read T3 Code's data";
+        _subline.Text = "Trying again every 2 seconds.";
+        _agents.Children.Add(Label(message, _theme.Soft, 11, wrap: true));
+    }
+
+    public static bool JustFinished(Snapshot before, Snapshot after)
+    {
+        var busy = before.Agents.Where(a => a.State is AgentState.Working or AgentState.Background or AgentState.NeedsYou)
+            .Select(a => a.Id).ToHashSet();
+        return after.Agents.Any(a => a.State == AgentState.Finished && busy.Contains(a.Id));
+    }
+
+    public static (string Headline, string Detail) Summary(Snapshot s, DateTimeOffset now)
+    {
+        if (!s.T3Running) return ("T3 Code is closed", "This is the last known state.");
+        var asking = s.Agents.Count(a => a.State == AgentState.NeedsYou);
+        var working = s.Agents.Count(a => a.State is AgentState.Working or AgentState.Background);
+        var failed = s.Agents.Count(a => a is { State: AgentState.Failed, Unseen: true });
+        var done = s.Agents.Count(a => a is { State: AgentState.Finished, Unseen: true });
+        var headline =
+            asking > 0 ? asking == 1 ? "1 agent needs you" : $"{asking} agents need you"
+            : working > 0 ? working == 1 ? "1 agent working" : $"{working} agents working"
+            : failed > 0 ? failed == 1 ? "1 thread failed" : $"{failed} threads failed"
+            : done > 0 ? done == 1 ? "1 thread finished" : $"{done} threads finished"
+            : "All quiet";
+
+        var limits = s.Usage.SelectMany(p => p.Limits.Where(l => !(l.ResetsAt <= now)).Select(l => (Provider: p, Limit: l))).ToList();
+        // A provider is out until the last of its used-up limits resets.
+        var spent = limits.Where(x => x.Limit.UsedPercent >= 100).GroupBy(x => x.Provider.Name)
+            .Select(g => (Name: g.Key, Until: g.Max(x => x.Limit.ResetsAt))).OrderBy(x => x.Until).ToList();
+        if (spent.Count > 0)
+            return (headline, spent[0].Until is { } until ? $"{spent[0].Name} is out until {Format.Clock(until, now)}." : $"{spent[0].Name} has hit its limit.");
+        var hurry = limits.Select(x => (x.Provider.Name, At: x.Limit.RunsOut(x.Provider.CheckedAt ?? now)))
+            .Where(x => x.At > now).OrderBy(x => x.At).FirstOrDefault();
+        if (hurry.At is { } at) return (headline, $"{hurry.Name} may run out around {Format.Clock(at, now)}.");
+        return (headline, limits.Count == 0 ? "" : "Usage is on track.");
+    }
+
+    private Mood CurrentMood()
+    {
+        if (DateTime.UtcNow < _happyUntil) return Mood.Happy;
+        if (_last is not { T3Running: true } s) return Mood.Asleep;
+        return s.Agents.Any(a => a.State == AgentState.NeedsYou) ? Mood.Alert
+            : s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background) ? Mood.Working : Mood.Asleep;
+    }
+
+    private void UpdateCat()
+    {
+        _catBox.Visibility = Settings.Current.ShowCat ? Visibility.Visible : Visibility.Collapsed;
+        _cat.Show(_theme, CurrentMood());
+    }
+
+    public void Tick()
+    {
+        UpdateCat();
+        if (Settings.Current.ShowCat) _cat.Tick();
+        foreach (var dots in _dots) dots.Tick();
+    }
+
+    private void Pet()
+    {
+        _happyUntil = DateTime.UtcNow.AddSeconds(3);
+        UpdateCat();
+    }
+
+    public void Celebrate()
+    {
+        _happyUntil = DateTime.UtcNow.AddSeconds(5);
+        if (Animate) _confetti.Burst(_theme);
     }
 
     private void AddProvider(ProviderUsage provider, DateTimeOffset now)
     {
-        _body.Children.Add(Label(provider.Name, Ink, 15, weight: FontWeights.SemiBold));
+        _usage.Children.Add(Label(provider.Name, _theme.Ink, 15, weight: FontWeights.SemiBold));
         foreach (var limit in provider.Limits)
         {
             var isReset = limit.ResetsAt <= now;
             var used = isReset ? 0 : Math.Clamp(limit.UsedPercent, 0, 100);
-            var tone = used >= 90 ? Red : Gauge;
+            var danger = used >= 90;
+            var elapsed = isReset ? null : limit.Elapsed(now);
+            var runsOut = isReset ? null : limit.RunsOut(provider.CheckedAt ?? now);
 
             var top = Columns(
-                Label(limit.Label, Soft),
-                Label(used >= 100 ? "Limit reached" : $"{used:0}% used", used >= 90 ? Red : Ink));
-            top.Margin = new Thickness(0, limit == provider.Limits[0] ? 5 : 10, 0, 4);
-            _body.Children.Add(top);
+                Label(limit.Label, _theme.Soft),
+                Label(used >= 100 ? "Limit reached" : $"{used:0}% used", danger ? _theme.Bad : _theme.Ink));
+            top.Margin = new Thickness(0, limit == provider.Limits[0] ? 4 : 9, 0, 5);
+            _usage.Children.Add(top);
 
-            var bar = new Grid { Height = 6 };
-            bar.ColumnDefinitions.Add(new() { Width = new GridLength(used, GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new() { Width = new GridLength(100 - used, GridUnitType.Star) });
-            var track = new Border { Background = Track, CornerRadius = new CornerRadius(3) };
-            Grid.SetColumnSpan(track, 2);
-            bar.Children.Add(track);
-            bar.Children.Add(new Border { Background = tone, CornerRadius = new CornerRadius(3) });
-            _body.Children.Add(bar);
-            _body.Children.Add(Label(Format.Reset(limit.ResetsAt, now), Soft, 12, top: 4));
+            var gauge = new Gauge(_theme, danger, elapsed)
+            {
+                ToolTip = elapsed is null ? null : $"The small mark shows how much of this limit's time has passed ({elapsed:P0}).\nIf the blocks are past it, you're using it faster than an even pace.",
+            };
+            var id = provider.Name + limit.Label;
+            gauge.Fill(_shown.GetValueOrDefault(id), used, Animate);
+            _shown[id] = used;
+            _usage.Children.Add(gauge);
+
+            var bottom = Columns(
+                Label(Format.Reset(limit.ResetsAt, now), _theme.Soft, 12),
+                Label(runsOut > now ? $"Out by {Format.Clock(runsOut.Value, now)}?" : "", _theme.Warn, 12));
+            bottom.Margin = new Thickness(0, 2, 0, 0);
+            if (runsOut > now) bottom.ToolTip = "A guess, if you keep using it at the same average rate.";
+            _usage.Children.Add(bottom);
         }
-        _body.Children.Add(new Border { Height = 12 });
+        _usage.Children.Add(new Border { Height = 12 });
     }
 
-    private static Border AgentRow(Agent agent, DateTimeOffset now)
+    private Border AgentRow(Agent agent, DateTimeOffset now)
     {
         var urgent = agent.State == AgentState.NeedsYou;
-        var quiet = !urgent && !agent.Unseen && agent.State is AgentState.Finished or AgentState.Stopped;
+        var working = agent.State is AgentState.Working or AgentState.Background;
+        var quiet = !agent.Unseen && agent.State is AgentState.Finished or AgentState.Stopped;
         var tone = agent.State switch
         {
-            AgentState.NeedsYou => AmberInk,
-            AgentState.Working or AgentState.Background => Sky,
-            AgentState.Failed => Red,
-            AgentState.Finished => quiet ? Soft : Green,
-            _ => Soft,
+            AgentState.NeedsYou => Theme.AlertInk,
+            AgentState.Working or AgentState.Background => _theme.Working,
+            AgentState.Failed => _theme.Bad,
+            AgentState.Finished when !quiet => _theme.Done,
+            _ => _theme.Soft,
         };
+        var soft = urgent ? Theme.AlertInk : _theme.Soft;
         var status = Format.Status(agent, now);
 
+        FrameworkElement state = Label(status, tone, 12);
+        if (working)
+        {
+            var dots = new WorkingDots(tone);
+            _dots.Add(dots);
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(dots);
+            line.Children.Add(state);
+            state = line;
+        }
         var text = new StackPanel();
-        text.Children.Add(Label(agent.Title, urgent ? AmberInk : quiet ? Soft : Ink, weight: urgent ? FontWeights.SemiBold : FontWeights.Normal));
-        text.Children.Add(Columns(Label(status, tone, 12), Label(agent.Project, urgent ? AmberInk : Soft, 12)));
+        text.Children.Add(Label(agent.Title, urgent ? Theme.AlertInk : quiet ? _theme.Soft : _theme.Ink,
+            weight: urgent ? FontWeights.SemiBold : FontWeights.Normal));
+        var details = Columns(state, Label(agent.Project, soft, 12));
+        details.Margin = new Thickness(0, 1, 0, 0);
+        text.Children.Add(details);
 
         var row = new Border
         {
             Child = text, Tag = "open", Cursor = Cursors.Hand, CornerRadius = new CornerRadius(6),
             Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(-8, 0, -8, 2),
-            Background = urgent ? Amber : Brushes.Transparent,
+            Background = urgent ? Paint(Theme.Alert) : Brushes.Transparent,
             ToolTip = $"{agent.Title}\n{agent.Project}\nClick to open T3 Code",
         };
         AutomationProperties.SetName(row, $"{agent.Title}, {agent.Project}, {status}");
         if (!urgent)
         {
-            row.MouseEnter += (_, _) => row.Background = Line;
+            row.MouseEnter += (_, _) => row.Background = Paint(_theme.Raised);
             row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
         }
         return row;
     }
 
-    private static Grid Columns(TextBlock left, TextBlock right)
+    private static Grid Columns(FrameworkElement left, TextBlock right)
     {
-        var grid = new Grid();
+        var grid = new Grid { Background = Brushes.Transparent };
         grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         right.HorizontalAlignment = HorizontalAlignment.Right;
@@ -165,16 +304,16 @@ public sealed class WidgetWindow : Window
         return grid;
     }
 
-    private static TextBlock Label(string text, Brush color, double size = 13, double top = 0, bool wrap = false, FontWeight? weight = null) => new()
+    private static TextBlock Label(string text, Color color, double size = 13, double top = 0, double bottom = 0, bool wrap = false, FontWeight? weight = null) => new()
     {
-        Text = text, Foreground = color, FontSize = size, Margin = new Thickness(0, top, 0, 0),
+        Text = text, Foreground = Paint(color), FontSize = size, Margin = new Thickness(0, top, 0, bottom),
         FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis,
         TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
     };
 
-    private static SolidColorBrush Hex(string hex)
+    private static SolidColorBrush Paint(Color color)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }
@@ -184,11 +323,15 @@ public sealed class WidgetWindow : Window
     private void DragOrOpen(object sender, MouseButtonEventArgs e)
     {
         var (left, top) = (Left, Top);
-        var onRow = false;
+        var (onRow, onCat) = (false, false);
         for (var at = e.OriginalSource as DependencyObject; at is not null and not Window; at = VisualTreeHelper.GetParent(at))
+        {
             onRow |= at is Border { Tag: "open" };
+            onCat |= at is Border { Tag: "cat" };
+        }
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // returns when the button is released
         if (Left != left || Top != top) Settings.Save(Settings.Current with { Left = Left, Top = Top });
+        else if (onCat) Pet();
         else if (onRow) OpenT3();
     }
 
@@ -203,6 +346,20 @@ public sealed class WidgetWindow : Window
         var menu = new ContextMenu();
         menu.Items.Add(Item("Open T3 Code", OpenT3));
         menu.Items.Add(new Separator());
+        var themes = new MenuItem { Header = "Theme" };
+        foreach (var theme in Theme.All)
+            themes.Items.Add(Item(theme.Name, () =>
+            {
+                Settings.Save(Settings.Current with { Theme = theme.Name });
+                ApplyTheme(theme);
+                foreach (MenuItem other in themes.Items) other.IsChecked = (string)other.Header == theme.Name;
+            }, theme == _theme));
+        menu.Items.Add(themes);
+        menu.Items.Add(Item("Show the cat", () =>
+        {
+            Settings.Save(Settings.Current with { ShowCat = !Settings.Current.ShowCat });
+            UpdateCat();
+        }, Settings.Current.ShowCat));
         menu.Items.Add(Item("Keep on top of other windows", () =>
         {
             Settings.Save(Settings.Current with { OnTop = !Settings.Current.OnTop });

@@ -1,8 +1,8 @@
 # T3 Widget
 
-A small Windows desktop widget for [T3 Code](https://github.com/pingdotgg/t3code). It shows how much of each agent's usage limit is gone, when the limit resets, and which threads are working, finished or waiting for you.
+A small Windows desktop widget for [T3 Code](https://github.com/pingdotgg/t3code). It shows how much of each agent's usage limit is gone, when the limit resets, and which threads are working, finished or waiting for you. A pixel cat acts it all out.
 
-![The widget showing usage bars for Claude and Codex above a list of threads, with one highlighted because it needs input](docs/screenshot.png)
+![The widget in its four themes: Midnight, Blossom, Matcha and Daylight. Each shows a pixel cat, usage gauges for Claude and Codex, and a list of threads with one highlighted because it needs input](docs/screenshot.png)
 
 This is an unofficial project and isn't affiliated with T3 Code.
 
@@ -19,11 +19,27 @@ The exe isn't code-signed, so Windows may show "Windows protected your PC". Choo
 
 - Drag the widget to move it. It remembers where you put it.
 - Click a thread to bring T3 Code forward.
-- Right-click for **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
+- Click the cat to pet it.
+- Right-click for four themes (each with its own cat), **Show the cat**, **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
 
 A thread turns amber when an agent formally asks for input or approval. If an agent only ends its message with a question, the thread shows as finished.
 
 Settled, snoozed and archived threads are hidden.
+
+### The cat
+
+| Cat | Meaning |
+| --- | --- |
+| Hopping, with an exclamation mark | An agent needs you |
+| Typing | Agents are working |
+| Hearts and confetti | A thread just finished |
+| Asleep | Nothing is running |
+
+### The gauges
+
+The small mark under each gauge shows how much of that limit's time has passed. If the blocks have gone past the mark, you're using it faster than an even pace. "Out by 7:39 PM?" is the widget's guess at when you'd run out if you keep using it at the same average rate.
+
+Animations stop if you turn off **Animation effects** in Windows' accessibility settings.
 
 ## How it works
 

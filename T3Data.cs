@@ -7,7 +7,23 @@ namespace T3Widget;
 
 public enum AgentState { NeedsYou, Failed, Finished, Working, Background, Stopped }
 
-public record Limit(string Label, double UsedPercent, DateTimeOffset? ResetsAt);
+public record Limit(string Label, double UsedPercent, DateTimeOffset? ResetsAt, double? WindowMinutes = null)
+{
+    /// <summary>Share of the window's time that had passed at <paramref name="at"/>, from 0 to 1.</summary>
+    public double? Elapsed(DateTimeOffset at) =>
+        ResetsAt is { } reset && WindowMinutes is > 0 and { } minutes
+            ? Math.Clamp(1 - (reset - at).TotalMinutes / minutes, 0, 1) : null;
+
+    /// <summary>When the limit runs out if use carries on at the average rate so far. Null if it lasts until the reset.</summary>
+    public DateTimeOffset? RunsOut(DateTimeOffset checkedAt)
+    {
+        // Too early in the window, a rate is mostly noise.
+        if (UsedPercent is < 20 or >= 100 || Elapsed(checkedAt) is not { } elapsed || elapsed < 0.1) return null;
+        var spent = elapsed * WindowMinutes!.Value;
+        var at = checkedAt.AddMinutes(spent * (100 - UsedPercent) / UsedPercent);
+        return at < ResetsAt ? at : null;
+    }
+}
 public record ProviderUsage(string Name, DateTimeOffset? CheckedAt, IReadOnlyList<Limit> Limits);
 public record Agent(string Id, string Title, string Project, AgentState State, DateTimeOffset Since, bool Unseen);
 public record Snapshot(IReadOnlyList<ProviderUsage> Usage, IReadOnlyList<Agent> Agents, bool T3Running);
@@ -62,7 +78,8 @@ public sealed class T3Data(string home)
         var limits = new List<Limit>();
         foreach (var w in windows.EnumerateArray())
             if (w.TryGetProperty("usedPercent", out var used) && used.ValueKind == JsonValueKind.Number)
-                limits.Add(new Limit(Text(w, "label") ?? "Limit", used.GetDouble(), Date(w, "resetsAt")));
+                limits.Add(new Limit(Text(w, "label") ?? "Limit", used.GetDouble(), Date(w, "resetsAt"),
+                    w.TryGetProperty("windowDurationMins", out var mins) && mins.ValueKind == JsonValueKind.Number ? mins.GetDouble() : null));
         if (limits.Count == 0) return null;
         return new ProviderUsage(Text(root, "displayName") ?? Text(root, "instanceId") ?? "Agent", Date(usage, "checkedAt"), limits);
     }
@@ -215,6 +232,9 @@ public static class Format
             ? $"Resets in {Span(reset - now)}, {local:h:mm tt}"
             : $"Resets {local:ddd MMM d, h:mm tt}";
     }
+
+    public static string Clock(DateTimeOffset at, DateTimeOffset now) =>
+        at.ToLocalTime().Date == now.ToLocalTime().Date ? $"{at.ToLocalTime():h:mm tt}" : $"{at.ToLocalTime():ddd h tt}";
 
     public static string Status(Agent a, DateTimeOffset now)
     {
