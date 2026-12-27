@@ -24,8 +24,8 @@ public sealed class WidgetWindow : Window
     private readonly TextBlock _subline = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly Border _ledge = new() { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 0, 0, 12) };
     private readonly Border _divider = new() { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 2, 0, 8) };
-    private readonly Cat _cat = new();
-    private readonly Border _catBox;
+    private readonly Dog _dog = new();
+    private readonly Border _dogBox;
     private readonly Confetti _confetti = new();
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly List<WorkingDots> _dots = [];
@@ -33,7 +33,7 @@ public sealed class WidgetWindow : Window
 
     private Theme _theme = Theme.Named(Settings.Current.Theme);
     private Snapshot? _last;
-    private DateTime _happyUntil;
+    private DateTime _happyUntil, _treatUntil;
     private string _drawn = "";
     private IntPtr _handle;
 
@@ -57,7 +57,7 @@ public sealed class WidgetWindow : Window
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
-        _catBox = new Border { Child = _cat, Tag = "cat", Cursor = Cursors.Hand, Margin = new Thickness(-3, 0, 9, 0), ToolTip = "Pet the cat" };
+        _dogBox = new Border { Child = _dog, Tag = "dog", Cursor = Cursors.Hand, Margin = new Thickness(-3, 0, 9, 0), ToolTip = "Pet the dog" };
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(_headline);
         words.Children.Add(_subline);
@@ -65,7 +65,7 @@ public sealed class WidgetWindow : Window
         header.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(words, 1);
-        header.Children.Add(_catBox);
+        header.Children.Add(_dogBox);
         header.Children.Add(words);
         foreach (var part in new UIElement[] { header, _ledge, _usage, _divider, _agents }) _body.Children.Add(part);
         var root = new Grid();
@@ -110,7 +110,7 @@ public sealed class WidgetWindow : Window
             s.Usage, s.T3Running, Minute = now.ToString("HHmm"),
             Agents = s.Agents.Select(a => new { a, Text = Format.Status(a, now) }),
         });
-        UpdateCat();
+        UpdateDog();
         if (key == _drawn) return;
         _drawn = key;
         _usage.Children.Clear();
@@ -175,34 +175,35 @@ public sealed class WidgetWindow : Window
 
     private Mood CurrentMood()
     {
+        if (DateTime.UtcNow < _treatUntil) return Mood.Treat;
         if (DateTime.UtcNow < _happyUntil) return Mood.Happy;
         if (_last is not { T3Running: true } s) return Mood.Asleep;
         return s.Agents.Any(a => a.State == AgentState.NeedsYou) ? Mood.Alert
             : s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background) ? Mood.Working : Mood.Asleep;
     }
 
-    private void UpdateCat()
+    private void UpdateDog()
     {
-        _catBox.Visibility = Settings.Current.ShowCat ? Visibility.Visible : Visibility.Collapsed;
-        _cat.Show(_theme, CurrentMood());
+        _dogBox.Visibility = Settings.Current.ShowDog ? Visibility.Visible : Visibility.Collapsed;
+        _dog.Show(_theme, CurrentMood());
     }
 
     public void Tick()
     {
-        UpdateCat();
-        if (Settings.Current.ShowCat) _cat.Tick();
+        UpdateDog();
+        if (Settings.Current.ShowDog) _dog.Tick();
         foreach (var dots in _dots) dots.Tick();
     }
 
     private void Pet()
     {
         _happyUntil = DateTime.UtcNow.AddSeconds(3);
-        UpdateCat();
+        UpdateDog();
     }
 
     public void Celebrate()
     {
-        _happyUntil = DateTime.UtcNow.AddSeconds(5);
+        _treatUntil = DateTime.UtcNow.AddSeconds(6);
         if (Animate) _confetti.Burst(_theme);
     }
 
@@ -323,15 +324,15 @@ public sealed class WidgetWindow : Window
     private void DragOrOpen(object sender, MouseButtonEventArgs e)
     {
         var (left, top) = (Left, Top);
-        var (onRow, onCat) = (false, false);
+        var (onRow, onDog) = (false, false);
         for (var at = e.OriginalSource as DependencyObject; at is not null and not Window; at = VisualTreeHelper.GetParent(at))
         {
             onRow |= at is Border { Tag: "open" };
-            onCat |= at is Border { Tag: "cat" };
+            onDog |= at is Border { Tag: "dog" };
         }
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // returns when the button is released
         if (Left != left || Top != top) Settings.Save(Settings.Current with { Left = Left, Top = Top });
-        else if (onCat) Pet();
+        else if (onDog) Pet();
         else if (onRow) OpenT3();
     }
 
@@ -348,18 +349,22 @@ public sealed class WidgetWindow : Window
         menu.Items.Add(new Separator());
         var themes = new MenuItem { Header = "Theme" };
         foreach (var theme in Theme.All)
-            themes.Items.Add(Item(theme.Name, () =>
+        {
+            var item = Item($"{theme.Name} ({theme.Dog})", () =>
             {
                 Settings.Save(Settings.Current with { Theme = theme.Name });
                 ApplyTheme(theme);
-                foreach (MenuItem other in themes.Items) other.IsChecked = (string)other.Header == theme.Name;
-            }, theme == _theme));
+                foreach (MenuItem other in themes.Items) other.IsChecked = other.Tag == theme;
+            }, theme == _theme);
+            item.Tag = theme;
+            themes.Items.Add(item);
+        }
         menu.Items.Add(themes);
-        menu.Items.Add(Item("Show the cat", () =>
+        menu.Items.Add(Item("Show the dog", () =>
         {
-            Settings.Save(Settings.Current with { ShowCat = !Settings.Current.ShowCat });
-            UpdateCat();
-        }, Settings.Current.ShowCat));
+            Settings.Save(Settings.Current with { ShowDog = !Settings.Current.ShowDog });
+            UpdateDog();
+        }, Settings.Current.ShowDog));
         menu.Items.Add(Item("Keep on top of other windows", () =>
         {
             Settings.Save(Settings.Current with { OnTop = !Settings.Current.OnTop });

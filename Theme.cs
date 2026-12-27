@@ -2,29 +2,30 @@ using System.Windows.Media;
 
 namespace T3Widget;
 
-/// <summary>One set of colours, including the coat the cat wears with it.</summary>
+/// <summary>One set of colours, including the dog that comes with it.</summary>
 public sealed record Theme(string Name, Color Surface, Color Raised, Color Track, Color Ink, Color Soft,
     Color GaugeFrom, Color GaugeTo, Color Working, Color Done, Color Bad, Color Warn,
-    Color Fur, Color Stripe, Color Belly, Color Eye)
+    Breed Dog, Color Fur, Color Ears, Color White, Color Eye)
 {
     // The "needs you" block is the same in every theme, so it always means the same thing.
     public static readonly Color Alert = C("#F7BC45"), AlertInk = C("#2B1D00");
     public static readonly Color Pink = C("#F59AAE"), Screen = C("#66719A"), ScreenLogo = C("#D5DCF2");
+    public static readonly Color Tan = C("#C77F45"), Nose = C("#2A2028"), Bone = C("#FFE6A8");
 
     public static readonly IReadOnlyList<Theme> All =
     [
         new("Midnight", C("#1C1F2E"), C("#282C40"), C("#30354B"), C("#ECEEF8"), C("#A0A7C2"),
             C("#7F8CF5"), C("#C79BF7"), C("#6CC3F7"), C("#5AD6A0"), C("#FA7F70"), C("#F7BC45"),
-            C("#F0A35C"), C("#D27F3A"), C("#FFF1DD"), C("#2A2333")),
+            Breed.Shiba, C("#E9964E"), C("#C9762F"), C("#FFF1DD"), C("#2A2333")),
         new("Blossom", C("#2E1D2B"), C("#40293B"), C("#4D3447"), C("#FCEDF5"), C("#CFA6BF"),
             C("#F27FB0"), C("#FFC3A6"), C("#A9C6FF"), C("#8EDCB2"), C("#FF8078"), C("#F7BC45"),
-            C("#F7EDF0"), C("#D9C3CE"), C("#FFFFFF"), C("#3B2A3A")),
+            Breed.Samoyed, C("#F6EEF0"), C("#DCCAD3"), C("#FFFFFF"), C("#3B2A3A")),
         new("Matcha", C("#1B2A24"), C("#263A32"), C("#31493F"), C("#EDF5EC"), C("#A1BBAC"),
             C("#74BD84"), C("#DCE58A"), C("#82CDEB"), C("#9BE08A"), C("#FA8A74"), C("#F7BC45"),
-            C("#A6ADB3"), C("#7D868E"), C("#F0F3F2"), C("#1F2A26")),
+            Breed.Beagle, C("#D99A5B"), C("#8F5630"), C("#FBF4E8"), C("#2B1F1A")),
         new("Daylight", C("#EDF1FA"), C("#DCE3F2"), C("#CFD8EA"), C("#232842"), C("#5B6485"),
             C("#4C6FE0"), C("#9A5FD6"), C("#1D6FB5"), C("#18784C"), C("#C2392B"), C("#8F5B00"),
-            C("#3A3D52"), C("#2A2C3E"), C("#FFFFFF"), C("#F6D860")),
+            Breed.Bernese, C("#35374A"), C("#232534"), C("#FFFFFF"), C("#F2C479")),
     ];
 
     public static Theme Named(string? name) => All.FirstOrDefault(t => t.Name == name) ?? All[0];
