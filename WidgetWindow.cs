@@ -16,18 +16,12 @@ public sealed class WidgetWindow : Window
 {
     private const int MaxAgents = 8;
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private static readonly string SettingsPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T3Widget", "settings.json");
-
     private static readonly Brush Surface = Hex("#1C1F2B"), Track = Hex("#313647"), Line = Hex("#2A2E3D");
     private static readonly Brush Ink = Hex("#E9EBF3"), Soft = Hex("#9BA2B8"), Gauge = Hex("#B9C3E6");
     private static readonly Brush Amber = Hex("#F5B83D"), AmberInk = Hex("#2B1D00");
     private static readonly Brush Sky = Hex("#5DB9F2"), Green = Hex("#4CCB92"), Red = Hex("#F2705F");
 
-    private sealed record Settings(double? Left = null, double? Top = null, bool OnTop = false);
-
     private readonly StackPanel _body = new() { Margin = new Thickness(16, 14, 16, 12) };
-    private Settings _settings = LoadSettings();
     private string _drawn = "";
     private IntPtr _handle;
 
@@ -46,7 +40,7 @@ public sealed class WidgetWindow : Window
         FontFamily = new FontFamily("Bahnschrift, Segoe UI");
         FontSize = 13;
         Foreground = Ink;
-        Topmost = _settings.OnTop;
+        Topmost = Settings.Current.OnTop;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Content = _body;
@@ -194,7 +188,7 @@ public sealed class WidgetWindow : Window
         for (var at = e.OriginalSource as DependencyObject; at is not null and not Window; at = VisualTreeHelper.GetParent(at))
             onRow |= at is Border { Tag: "open" };
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // returns when the button is released
-        if (Left != left || Top != top) Save(_settings with { Left = Left, Top = Top });
+        if (Left != left || Top != top) Settings.Save(Settings.Current with { Left = Left, Top = Top });
         else if (onRow) OpenT3();
     }
 
@@ -211,12 +205,14 @@ public sealed class WidgetWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Keep on top of other windows", () =>
         {
-            Save(_settings with { OnTop = !_settings.OnTop });
-            Topmost = _settings.OnTop;
+            Settings.Save(Settings.Current with { OnTop = !Settings.Current.OnTop });
+            Topmost = Settings.Current.OnTop;
             SendToBack();
-        }, _settings.OnTop));
+        }, Settings.Current.OnTop));
         menu.Items.Add(Item("Start with Windows", ToggleStartup, StartsWithWindows()));
+        menu.Items.Add(Item("Update automatically", () => Settings.Save(Settings.Current with { AutoUpdate = !Settings.Current.AutoUpdate }), Settings.Current.AutoUpdate));
         menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = $"Version {Updater.CurrentVersion}", IsEnabled = false });
         menu.Items.Add(Item("Quit widget", () => Application.Current.Shutdown()));
         return menu;
     }
@@ -242,28 +238,11 @@ public sealed class WidgetWindow : Window
         else key.DeleteValue("T3Widget");
     }
 
-    private static Settings LoadSettings()
-    {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(SettingsPath)) ?? new(); }
-        catch { return new(); }
-    }
-
-    private void Save(Settings settings)
-    {
-        _settings = settings;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings));
-        }
-        catch (IOException) { }
-    }
-
     private void PlaceOnScreen()
     {
         var screen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        if (_settings is { Left: { } x, Top: { } y } && screen.Contains(new Rect(x, y, 100, 40)))
+        if (Settings.Current is { Left: { } x, Top: { } y } && screen.Contains(new Rect(x, y, 100, 40)))
             (Left, Top) = (x, y);
         else
             (Left, Top) = (SystemParameters.WorkArea.Right - Width - 24, SystemParameters.WorkArea.Top + 24);
@@ -286,13 +265,13 @@ public sealed class WidgetWindow : Window
 
     private void SendToBack()
     {
-        if (!_settings.OnTop) SetWindowPos(_handle, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        if (!Settings.Current.OnTop) SetWindowPos(_handle, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
     }
 
     private IntPtr StayBehind(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int windowPosChanging = 0x0046, noZOrder = 0x0004;
-        if (message == windowPosChanging && !_settings.OnTop)
+        if (message == windowPosChanging && !Settings.Current.OnTop)
         {
             var pos = Marshal.PtrToStructure<WindowPos>(lParam);
             pos.InsertAfter = 1; // HWND_BOTTOM

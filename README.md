@@ -8,18 +8,18 @@ This is an unofficial project and isn't affiliated with T3 Code.
 
 ## Install
 
-You need Windows 11, T3 Code, and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+You need Windows 11, T3 Code, and the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64).
 
-```powershell
-dotnet publish -c Release -o app
-.\app\T3Widget.exe
-```
+1. Download [T3Widget.exe](https://github.com/CarsonHill27/t3-widget/releases/latest/download/T3Widget.exe).
+2. Put it in a folder you'll keep, such as `%LOCALAPPDATA%\Programs\T3Widget`, and run it.
+
+The exe isn't code-signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**, or build it yourself instead.
 
 ## Use
 
 - Drag the widget to move it. It remembers where you put it.
 - Click a thread to bring T3 Code forward.
-- Right-click for **Keep on top of other windows**, **Start with Windows** and **Quit widget**.
+- Right-click for **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
 
 A thread turns amber when an agent formally asks for input or approval. If an agent only ends its message with a question, the thread shows as finished.
 
@@ -34,6 +34,25 @@ The widget reads files T3 Code already keeps in `%USERPROFILE%\.t3` (or `T3CODE_
 | Usage limits and reset times | `caches\*.json` | Every 2 seconds, but T3 Code itself only updates them now and then |
 | Thread status | `userdata\statev2.sqlite` | Every 2 seconds |
 
-It opens these files read-only, makes no network requests, and never touches your logins. Its own settings are in `%LOCALAPPDATA%\T3Widget`.
+It opens these files read-only and never touches your logins. The only thing it goes online for is updates. Its own settings are in `%LOCALAPPDATA%\T3Widget`.
 
 These files aren't a public API, so a T3 Code update may break the widget. It was built against T3 Code 0.1.18.
+
+## Updates
+
+The widget looks for a new release on this page shortly after it starts and every six hours. It downloads the new exe, checks it against the checksum GitHub publishes, swaps it in and restarts. If the new version doesn't start, it goes back to the old one. To stop this, right-click the widget and turn off **Update automatically**.
+
+## Build it yourself
+
+With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
+
+```powershell
+dotnet publish -c Release -o app
+.\app\T3Widget.exe
+```
+
+To release an update, raise `<Version>` in `T3Widget.csproj` and push to `main`. GitHub Actions builds the exe and publishes the release.
+
+## License
+
+[MIT](LICENSE)

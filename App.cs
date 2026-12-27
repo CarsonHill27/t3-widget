@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -5,16 +6,20 @@ namespace T3Widget;
 
 public static class App
 {
+    private const string MutexName = "T3Widget.SingleInstance";
+    private static Mutex? _once;
+    private static WidgetWindow _window = null!;
+
     [STAThread]
     public static void Main()
     {
-        using var once = new Mutex(true, "T3Widget.SingleInstance", out var first);
+        _once = new Mutex(true, MutexName, out var first);
         if (!first) return;
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var data = new T3Data(T3Data.DefaultHome);
-        var window = new WidgetWindow();
-        window.Show();
+        _window = new WidgetWindow();
+        _window.Show();
 
         var reading = false;
         async Task Refresh()
@@ -24,21 +29,66 @@ public static class App
             try
             {
                 // The widget is owned by the desktop, so an Explorer restart takes it down too.
-                if (!window.IsAlive)
+                if (!_window.IsAlive)
                 {
-                    window = new WidgetWindow();
-                    window.Show();
+                    _window = new WidgetWindow();
+                    _window.Show();
                 }
-                window.Render(await Task.Run(data.Read));
+                _window.Render(await Task.Run(data.Read));
             }
-            catch (Exception e) { window.RenderProblem(e.Message); }
+            catch (Exception e) { _window.RenderProblem(e.Message); }
             finally { reading = false; }
         }
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         timer.Tick += async (_, _) => await Refresh();
         timer.Start();
-        app.Dispatcher.InvokeAsync(Refresh);
+        app.Dispatcher.InvokeAsync(async () =>
+        {
+            await Refresh();
+            Updater.ReportReady();
+        });
+
+        // Soon after starting, then every six hours.
+        var updates = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        updates.Tick += async (_, _) =>
+        {
+            updates.Interval = TimeSpan.FromHours(6);
+            await UpdateIfNewer();
+        };
+        updates.Start();
         app.Run();
+    }
+
+    private static async Task UpdateIfNewer()
+    {
+        if (Environment.ProcessPath is not { } exe) return;
+        Updater.CleanUp(exe);
+        if (!Settings.Current.AutoUpdate) return;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("T3Widget");
+            var update = await Updater.FindAsync(http, Updater.CurrentVersion);
+            if (update is null || update.Version.ToString() == Settings.Current.SkipVersion) return;
+            await Updater.DownloadAsync(http, update, exe + ".new");
+
+            // Step aside so the new version can take over, and come back if it can't.
+            _window.Hide();
+            _once?.Dispose();
+            var installed = false;
+            try { installed = await Task.Run(() => Updater.Install(exe, exe + ".new", TimeSpan.FromSeconds(30))); }
+            finally
+            {
+                if (installed) Application.Current.Shutdown();
+                else
+                {
+                    _once = new Mutex(true, MutexName);
+                    _window.Show();
+                }
+            }
+            if (!installed) Settings.Save(Settings.Current with { SkipVersion = update.Version.ToString() });
+        }
+        catch (Exception) { } // Offline, rate limited or a locked file: try again in six hours.
     }
 }

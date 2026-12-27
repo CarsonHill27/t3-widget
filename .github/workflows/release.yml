@@ -1,0 +1,36 @@
+name: Release
+
+# Publishes a release when <Version> in T3Widget.csproj is one that hasn't been released yet.
+# Pushes that leave the version alone only check that the project builds.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet publish T3Widget.csproj -c Release -o app
+      - name: Release if the version is new
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' T3Widget.csproj)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "v$version is already released."
+          else
+            gh release create "v$version" app/T3Widget.exe --target "$GITHUB_SHA" --title "v$version" --generate-notes
+          fi
