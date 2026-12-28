@@ -2,7 +2,7 @@
 
 A small Windows desktop widget for [T3 Code](https://github.com/pingdotgg/t3code). It shows how much of each agent's usage limit is gone, when the limit resets, and which threads are working, finished or waiting for you. A pixel dog acts it all out.
 
-![The widget in its four themes: Midnight, Blossom, Matcha and Daylight. Each shows a different pixel dog, usage gauges for Claude and Codex, and a list of threads with one highlighted because it needs input](docs/screenshot.png)
+![The widget in its four themes: Midnight, Blossom, Matcha and Charcoal. Each shows a different pixel dog, usage gauges for Claude and Codex, and a list of threads with one highlighted because it needs input](docs/screenshot.png)
 
 This is an unofficial project and isn't affiliated with T3 Code.
 
@@ -20,7 +20,7 @@ The exe isn't code-signed, so Windows may show "Windows protected your PC". Choo
 - Drag the widget to move it. It remembers where you put it.
 - Click a thread to bring T3 Code forward.
 - Click the dog to pet it.
-- Right-click for four themes (each with its own breed), **Show the dog**, **Show the taskbar icon**, **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
+- Right-click for four dark themes (each with its own breed), **Show the dog**, **Show the taskbar icon**, **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
 
 A thread turns amber when an agent formally asks for input or approval. If an agent only ends its message with a question, the thread shows as finished.
 
@@ -38,7 +38,7 @@ Windows 11 may put the icon behind the **^** arrow at first. Drag it next to the
 
 ### The dog
 
-Midnight has a Shiba, Blossom a Samoyed, Matcha a beagle and Daylight a Bernese.
+Midnight has a Shiba, Blossom a Samoyed, Matcha a beagle and Charcoal a Bernese.
 
 | Dog | Meaning |
 | --- | --- |

@@ -23,9 +23,9 @@ public sealed record Theme(string Name, Color Surface, Color Raised, Color Track
         new("Matcha", C("#1B2A24"), C("#263A32"), C("#31493F"), C("#EDF5EC"), C("#A1BBAC"),
             C("#74BD84"), C("#DCE58A"), C("#82CDEB"), C("#9BE08A"), C("#FA8A74"), C("#F7BC45"),
             Breed.Beagle, C("#D99A5B"), C("#8F5630"), C("#FBF4E8"), C("#2B1F1A")),
-        new("Daylight", C("#EDF1FA"), C("#DCE3F2"), C("#CFD8EA"), C("#232842"), C("#5B6485"),
-            C("#4C6FE0"), C("#9A5FD6"), C("#1D6FB5"), C("#18784C"), C("#C2392B"), C("#8F5B00"),
-            Breed.Bernese, C("#35374A"), C("#232534"), C("#FFFFFF"), C("#F2C479")),
+        new("Charcoal", C("#17181C"), C("#25272D"), C("#2F3139"), C("#EFF0F3"), C("#A2A6B1"),
+            C("#3FA7D6"), C("#7FE0D0"), C("#6CC3F7"), C("#5AD6A0"), C("#FA7F70"), C("#F7BC45"),
+            Breed.Bernese, C("#50536B"), C("#3A3C50"), C("#FFFFFF"), C("#F2C479")),
     ];
 
     public static Theme Named(string? name) => All.FirstOrDefault(t => t.Name == name) ?? All[0];
