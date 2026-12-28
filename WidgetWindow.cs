@@ -344,13 +344,13 @@ public sealed class WidgetWindow : Window
         if (Settings.Current.OnTop) return;
         if (_peek.IsEnabled) { EndPeek(); return; }
         _peek.Start();
-        Topmost = true;
+        SetTopmost(true);
     }
 
     private void EndPeek()
     {
         _peek.Stop();
-        Topmost = Settings.Current.OnTop;
+        SetTopmost(Settings.Current.OnTop);
         SendToBack();
     }
 
@@ -359,8 +359,9 @@ public sealed class WidgetWindow : Window
         var menu = BuildMenu(quickInfo);
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
-        // Without the focus, a click elsewhere wouldn't close it.
-        if (PresentationSource.FromVisual(menu) is HwndSource source) SetForegroundWindow(source.Handle);
+        // Without the focus, a click elsewhere wouldn't close it. Right-clicking the widget already
+        // makes it active, and taking the focus again then would close the menu straight away.
+        if (!IsActive && PresentationSource.FromVisual(menu) is HwndSource source) SetForegroundWindow(source.Handle);
     }
 
     private void AddQuickInfo(ContextMenu menu, Snapshot s)
@@ -429,7 +430,7 @@ public sealed class WidgetWindow : Window
         menu.Items.Add(Item("Keep on top of other windows", () =>
         {
             Settings.Save(Settings.Current with { OnTop = !Settings.Current.OnTop });
-            Topmost = Settings.Current.OnTop;
+            SetTopmost(Settings.Current.OnTop);
             SendToBack();
         }, Settings.Current.OnTop));
         menu.Items.Add(Item("Start with Windows", ToggleStartup, StartsWithWindows()));
@@ -484,6 +485,14 @@ public sealed class WidgetWindow : Window
         DwmSetWindowAttribute(_handle, 33, ref round, sizeof(int));
         HwndSource.FromHwnd(_handle)!.AddHook(StayBehind);
         SendToBack();
+    }
+
+    private void SetTopmost(bool on)
+    {
+        // Windows quietly refuses to bring a window forward while the desktop owns it, so let go of it for a moment.
+        var desktop = SetWindowLongPtr(_handle, -8, IntPtr.Zero);
+        Topmost = on;
+        SetWindowLongPtr(_handle, -8, desktop);
     }
 
     private void SendToBack()

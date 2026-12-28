@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.4.1 (2026-12-27)
 
+- Fixed the right-click menu on the widget closing as soon as it opened.
+- Fixed the widget staying behind other windows when you left-click the taskbar icon.
+- **Keep on top of other windows** now works right away instead of after a restart.
 - Added documentation for users, contributors and coding agents.
 
 ## 1.4.0 (2026-12-27)

@@ -10,7 +10,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- Raise this and push to main to release an update. -->
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <AssemblyName>T3Widget</AssemblyName>
     <RootNamespace>T3Widget</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>

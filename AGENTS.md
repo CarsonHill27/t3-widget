@@ -2,7 +2,7 @@
 
 Instructions for coding agents. People are welcome to read it too, but [CONTRIBUTING.md](CONTRIBUTING.md) is the shorter start.
 
-T3 Widget is a Windows desktop widget (C#, WPF, .NET 10) that shows T3 Code's usage limits and thread status. It reads T3 Code's local files. [docs/how-it-works.md](docs/how-it-works.md) explains those files, the status rules and the updater. Read it before changing `T3Data.cs` or `Updater.cs`.
+T3 Widget is a Windows desktop widget (C#, WPF, .NET 10) that shows T3 Code's usage limits and thread status. It reads T3 Code's local files. [docs/how-it-works.md](docs/how-it-works.md) explains those files, the status rules, the updater and how the window behaves. Read it before changing `T3Data.cs`, `Updater.cs`, or the menu and desktop code in `WidgetWindow.cs`.
 
 ## Rules that matter most
 
@@ -49,6 +49,8 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 - Solid amber (`Theme.Alert`) means "an agent needs you" and nothing else.
 - Animations run a few times a second and must stop when Windows' **Animation effects** setting is off.
 - New settings need a default, so files saved by older versions still load.
+- Change `Topmost` through `SetTopmost`. Set directly, it does nothing while the desktop owns the window, even though the property reads as true.
+- Don't take the focus for the menu when the widget is already active. It closes the menu.
 - Interface text is short, in plain words and sentence case.
 
 ## Before you say it's done
@@ -59,5 +61,7 @@ There are no automated tests in the repo yet, so check by hand and say what you 
 - You ran it and looked at it, in every theme if you changed how something looks.
 - Status changes: try made-up data covering needs you, working, background task, finished, failed, stopped, settled, snoozed and subagent threads.
 - Updater changes: try a good update, a wrong checksum, and a new version that fails to start.
+- Menu changes: right-click the widget and the taskbar icon with a real mouse. Each menu must stay open, and close when you click elsewhere. Simulated clicks can pass when real ones fail, because they don't make the widget active.
+- Window changes: with another window covering the widget, try left-clicking the taskbar icon and turning **Keep on top of other windows** on and off.
 - CPU use stays at a few percent of one core.
 - `README.md`, `CHANGELOG.md` and these docs still match the code.

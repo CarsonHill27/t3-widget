@@ -52,6 +52,12 @@ To tell whether T3 Code is open, the widget checks that the process in `userdata
 
 The widget's window is owned by the Windows desktop and kept behind other windows, so that "Show desktop" shouldn't hide it. Restarting Explorer closes windows owned by the desktop, so the widget checks for that and opens itself again.
 
+Being owned by the desktop has a catch: Windows ignores requests to bring the window in front of others, and reports success anyway. To come forward, for a click on the taskbar icon or **Keep on top of other windows**, the widget drops the desktop as its owner, changes its place and sets the owner again (`SetTopmost` in `WidgetWindow.cs`).
+
+## The right-click menu
+
+The widget and the taskbar icon open the same menu. From the taskbar icon, the menu has to take the focus, or clicking elsewhere wouldn't close it. Right-clicking the widget already makes the widget active, and if the menu took the focus as well, WPF would close it straight away. So `OpenMenu` only takes the focus when the widget isn't active.
+
 ## Updates
 
 About 30 seconds after starting, and then every six hours, the widget asks GitHub for the latest release. If the version is higher than its own:
