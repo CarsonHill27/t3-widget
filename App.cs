@@ -6,9 +6,11 @@ namespace T3Widget;
 
 public static class App
 {
+    private static bool _updating;
     private const string MutexName = "T3Widget.SingleInstance";
     private static Mutex? _once;
     private static WidgetWindow _window = null!;
+    private static TrayIcon _tray = null!;
 
     [STAThread]
     public static void Main()
@@ -20,6 +22,10 @@ public static class App
         var data = new T3Data(T3Data.DefaultHome);
         _window = new WidgetWindow();
         _window.Show();
+        _tray = new TrayIcon(() => _window.Peek(), () => _window.OpenMenu(quickInfo: true));
+        app.Exit += (_, _) => _tray.Dispose();
+        Snapshot? last = null;
+        Settings.Changed += () => { if (last is not null) _tray.Update(last, Theme.Named(Settings.Current.Theme)); };
 
         var reading = false;
         async Task Refresh()
@@ -34,7 +40,9 @@ public static class App
                     _window = new WidgetWindow();
                     _window.Show();
                 }
-                _window.Render(await Task.Run(data.Read));
+                last = await Task.Run(data.Read);
+                _window.Render(last);
+                if (!_updating) _tray.Update(last, Theme.Named(Settings.Current.Theme));
             }
             catch (Exception e) { _window.RenderProblem(e.Message); }
             finally { reading = false; }
@@ -74,7 +82,9 @@ public static class App
             await Updater.DownloadAsync(http, update, exe + ".new");
 
             // Step aside so the new version can take over, and come back if it can't.
+            _updating = true;
             _window.Hide();
+            _tray.Hide();
             _once?.Dispose();
             var installed = false;
             try { installed = await Task.Run(() => Updater.Install(exe, exe + ".new", TimeSpan.FromSeconds(30))); }
@@ -85,6 +95,7 @@ public static class App
                 {
                     _once = new Mutex(true, MutexName);
                     _window.Show();
+                    _updating = false;
                 }
             }
             if (!installed) Settings.Save(Settings.Current with { SkipVersion = update.Version.ToString() });

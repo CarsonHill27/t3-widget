@@ -107,7 +107,7 @@ public sealed class Dog : FrameworkElement
         // Transparent backing, so the whole box can be petted.
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, Width, Height));
 
-        var pointy = _theme.Dog is Breed.Shiba or Breed.Samoyed;
+        var pointy = Pointy(_theme);
         var nap = pointy ? PointyNap : FloppyNap;
         var art = (_mood == Mood.Asleep
                 ? Enumerable.Repeat(new string('.', Columns), Rows - nap.Length).Concat(nap)
@@ -130,14 +130,14 @@ public sealed class Dog : FrameworkElement
         }
         else
         {
-            Markings();
+            Markings(_theme, Put);
             Tail(up: _mood == Mood.Working ? _tick / 2 % 2 == 0 : _tick % 2 == 0);
         }
 
         switch (_mood)
         {
             case Mood.Working:
-                Eyes(open: _tick % 12 != 0);
+                Eyes(_theme, Put, open: _tick % 12 != 0);
                 for (var y = 13; y < 17; y++) Put(2, y, "LLLLLLLLLLLL");
                 Put(7, 14, "ll"); Put(7, 15, "ll");
                 // Paws take turns on the keys.
@@ -146,7 +146,7 @@ public sealed class Dog : FrameworkElement
                 break;
 
             case Mood.Alert:
-                Eyes(open: true);
+                Eyes(_theme, Put, open: true);
                 // Barking: mouth open on every other beat.
                 if (_tick % 2 == 0) { Put(6, 10, "nnnn"); Put(7, 11, "pp"); }
                 for (var y = 1; y < 6; y++) Put(18, y, "!!");
@@ -168,40 +168,6 @@ public sealed class Dog : FrameworkElement
                 Put(2, 12, "bbnnnnnnnnbb");
                 Heart();
                 break;
-        }
-
-        void Markings()
-        {
-            switch (_theme.Dog)
-            {
-                case Breed.Shiba:
-                    Put(5, 5, "w"); Put(10, 5, "w");
-                    Put(2, 8, "ww"); Put(12, 8, "ww"); Put(2, 9, "ww"); Put(12, 9, "ww");
-                    break;
-                case Breed.Samoyed:
-                    // Rounder ears, extra fluff, and the smile.
-                    Put(3, 1, "."); Put(12, 1, ".");
-                    Put(1, 7, "f"); Put(14, 7, "f"); Put(1, 9, "f"); Put(14, 9, "f"); Put(2, 10, "f"); Put(13, 10, "f");
-                    Put(5, 9, "nwwwwn"); Put(6, 10, "nnnn");
-                    break;
-                case Breed.Beagle:
-                    for (var y = 2; y < 8; y++) Put(7, y, "ww");
-                    break;
-                case Breed.Bernese:
-                    for (var y = 2; y < 8; y++) Put(7, y, "ww");
-                    Put(5, 5, "t"); Put(10, 5, "t");
-                    Put(4, 9, "t"); Put(11, 9, "t"); Put(4, 10, "tt"); Put(10, 10, "tt");
-                    Put(3, 15, "t"); Put(12, 15, "t");
-                    break;
-            }
-        }
-
-        void Eyes(bool open)
-        {
-            // Dark coats get light eyes with pupils.
-            var (left, right) = open && _theme.Dog == Breed.Bernese ? ("en", "ne") : ("ee", "ee");
-            if (open) { Put(5, 6, left); Put(9, 6, right); }
-            Put(5, 7, left); Put(9, 7, right);
         }
 
         void Smile()
@@ -233,19 +199,75 @@ public sealed class Dog : FrameworkElement
             }
     }
 
+    private static bool Pointy(Theme theme) => theme.Dog is Breed.Shiba or Breed.Samoyed;
+
+    /// <summary>Just the face, for icons. It takes up 16 by 11 pixels at a scale of 1.</summary>
+    public static void DrawHead(DrawingContext dc, Theme theme, bool awake, double left, double top, double scale)
+    {
+        var art = (Pointy(theme) ? PointyHead : FloppyHead).Select(row => row.ToCharArray()).ToArray();
+        void Put(int x, int y, string pixels)
+        {
+            for (var i = 0; i < pixels.Length && y < art.Length; i++)
+                if (pixels[i] != ' ') art[y][x + i] = pixels[i];
+        }
+        Markings(theme, Put);
+        Eyes(theme, Put, awake);
+        for (var y = 0; y < art.Length; y++)
+            for (var x = 0; x < 16; x++)
+                if (Paint(theme, art[y][x]) is { } color)
+                    // Whole-pixel edges, so no seams show at in-between sizes.
+                    dc.DrawRectangle(new SolidColorBrush(color), null, new Rect(
+                        new Point(Math.Round(left + x * scale), Math.Round(top + y * scale)),
+                        new Point(Math.Round(left + (x + 1) * scale), Math.Round(top + (y + 1) * scale))));
+    }
+
+    private static void Markings(Theme theme, Action<int, int, string> Put)
+    {
+        switch (theme.Dog)
+        {
+            case Breed.Shiba:
+                Put(5, 5, "w"); Put(10, 5, "w");
+                Put(2, 8, "ww"); Put(12, 8, "ww"); Put(2, 9, "ww"); Put(12, 9, "ww");
+                break;
+            case Breed.Samoyed:
+                // Rounder ears, extra fluff, and the smile.
+                Put(3, 1, "."); Put(12, 1, ".");
+                Put(1, 7, "f"); Put(14, 7, "f"); Put(1, 9, "f"); Put(14, 9, "f"); Put(2, 10, "f"); Put(13, 10, "f");
+                Put(5, 9, "nwwwwn"); Put(6, 10, "nnnn");
+                break;
+            case Breed.Beagle:
+                for (var y = 2; y < 8; y++) Put(7, y, "ww");
+                break;
+            case Breed.Bernese:
+                for (var y = 2; y < 8; y++) Put(7, y, "ww");
+                Put(5, 5, "t"); Put(10, 5, "t");
+                Put(4, 9, "t"); Put(11, 9, "t"); Put(4, 10, "tt"); Put(10, 10, "tt");
+                Put(3, 15, "t"); Put(12, 15, "t");
+                break;
+        }
+    }
+
+    private static void Eyes(Theme theme, Action<int, int, string> Put, bool open)
+    {
+        // Dark coats get light eyes with pupils.
+        var (left, right) = open && theme.Dog == Breed.Bernese ? ("en", "ne") : ("ee", "ee");
+        if (open) { Put(5, 6, left); Put(9, 6, right); }
+        Put(5, 7, left); Put(9, 7, right);
+    }
+
     private Brush? BrushFor(char c)
     {
         if (_brushes.TryGetValue(c, out var known)) return known;
-        var brush = Paint(c) is { } color ? new SolidColorBrush(color) : null;
+        var brush = Paint(_theme, c) is { } color ? new SolidColorBrush(color) : null;
         brush?.Freeze();
         return _brushes[c] = brush;
     }
 
-    private Color? Paint(char c) => c switch
+    private static Color? Paint(Theme theme, char c) => c switch
     {
-        'f' => _theme.Fur, 'd' => _theme.Ears, 'w' => _theme.White, 'e' => _theme.Eye,
-        't' => Theme.Tan, 'n' => Theme.Nose, 'b' => Theme.Bone, 'c' => _theme.GaugeFrom,
+        'f' => theme.Fur, 'd' => theme.Ears, 'w' => theme.White, 'e' => theme.Eye,
+        't' => Theme.Tan, 'n' => Theme.Nose, 'b' => Theme.Bone, 'c' => theme.GaugeFrom,
         'p' or 'h' => Theme.Pink, 'L' => Theme.Screen, 'l' => Theme.ScreenLogo,
-        '!' => _theme.Warn, 'z' => _theme.Soft, _ => null,
+        '!' => theme.Warn, 'z' => theme.Soft, _ => null,
     };
 }

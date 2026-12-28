@@ -4,12 +4,13 @@ using System.Text.Json;
 namespace T3Widget;
 
 public sealed record Settings(double? Left = null, double? Top = null, bool OnTop = false,
-    bool AutoUpdate = true, string? SkipVersion = null, string Theme = "Midnight", bool ShowDog = true)
+    bool AutoUpdate = true, string? SkipVersion = null, string Theme = "Midnight", bool ShowDog = true, bool TrayIcon = true)
 {
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T3Widget", "settings.json");
 
     public static Settings Current { get; private set; } = Load();
+    public static event Action? Changed;
 
     public static void Save(Settings settings)
     {
@@ -20,6 +21,7 @@ public sealed record Settings(double? Left = null, double? Top = null, bool OnTo
             File.WriteAllText(FilePath, JsonSerializer.Serialize(settings));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        Changed?.Invoke();
     }
 
     private static Settings Load()

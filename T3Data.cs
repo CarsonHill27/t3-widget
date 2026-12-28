@@ -236,6 +236,16 @@ public static class Format
     public static string Clock(DateTimeOffset at, DateTimeOffset now) =>
         at.ToLocalTime().Date == now.ToLocalTime().Date ? $"{at.ToLocalTime():h:mm tt}" : $"{at.ToLocalTime():ddd h tt}";
 
+    /// <summary>One provider in a few words, such as "80% session, 82% weekly".</summary>
+    public static string Usage(ProviderUsage p, DateTimeOffset now)
+    {
+        var live = p.Limits.Select(l => l.ResetsAt <= now ? l with { UsedPercent = 0 } : l).ToList();
+        var spent = live.Where(l => l.UsedPercent >= 100).ToList();
+        if (spent.Count > 0)
+            return spent.Max(l => l.ResetsAt) is { } until ? $"out until {Clock(until, now)}" : "limit reached";
+        return string.Join(", ", live.Select(l => $"{l.UsedPercent:0}% {l.Label.ToLowerInvariant()}"));
+    }
+
     public static string Status(Agent a, DateTimeOffset now)
     {
         var span = Span(now - a.Since);

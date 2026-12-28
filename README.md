@@ -20,11 +20,21 @@ The exe isn't code-signed, so Windows may show "Windows protected your PC". Choo
 - Drag the widget to move it. It remembers where you put it.
 - Click a thread to bring T3 Code forward.
 - Click the dog to pet it.
-- Right-click for four themes (each with its own breed), **Show the dog**, **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
+- Right-click for four themes (each with its own breed), **Show the dog**, **Show the taskbar icon**, **Keep on top of other windows**, **Start with Windows**, **Update automatically** and **Quit widget**.
 
 A thread turns amber when an agent formally asks for input or approval. If an agent only ends its message with a question, the thread shows as finished.
 
 Settled, snoozed and archived threads are hidden.
+
+### The taskbar icon
+
+The dog also sits by the clock. A coloured dot shows what's going on: amber when an agent needs you, red when a thread failed, blue while agents work and green when one has finished.
+
+- Hover for a summary.
+- Left-click to bring the widget in front of your windows for a few seconds.
+- Right-click for usage, your latest threads and the settings.
+
+Windows 11 may put the icon behind the **^** arrow at first. Drag it next to the clock to keep it in view.
 
 ### The dog
 

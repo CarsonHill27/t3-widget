@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -28,6 +29,7 @@ public sealed class WidgetWindow : Window
     private readonly Border _dogBox;
     private readonly Confetti _confetti = new();
     private readonly DispatcherTimer _ticker = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer _peek = new() { Interval = TimeSpan.FromSeconds(6) };
     private readonly List<WorkingDots> _dots = [];
     private readonly Dictionary<string, double> _shown = [];
 
@@ -73,14 +75,15 @@ public sealed class WidgetWindow : Window
         root.Children.Add(_confetti);
         Content = root;
 
-        ContextMenu = BuildMenu();
         WindowStartupLocation = WindowStartupLocation.Manual;
         PlaceOnScreen();
         MouseLeftButtonDown += DragOrOpen;
+        MouseRightButtonUp += (_, _) => OpenMenu(quickInfo: false);
+        _peek.Tick += (_, _) => { if (!IsMouseOver) EndPeek(); };
         SourceInitialized += (_, _) => AttachToDesktop();
         _ticker.Tick += (_, _) => Tick();
         if (Animate) _ticker.Start();
-        Closed += (_, _) => _ticker.Stop();
+        Closed += (_, _) => { _ticker.Stop(); _peek.Stop(); };
         ApplyTheme(_theme);
     }
 
@@ -93,7 +96,6 @@ public sealed class WidgetWindow : Window
         Foreground = _headline.Foreground = Paint(theme.Ink);
         _subline.Foreground = Paint(theme.Soft);
         _ledge.Background = _divider.Background = Paint(theme.Track);
-        MenuStyle.Apply(ContextMenu, theme);
         _drawn = "";
         if (_last is { } last) Render(last);
     }
@@ -336,7 +338,62 @@ public sealed class WidgetWindow : Window
         else if (onRow) OpenT3();
     }
 
-    private ContextMenu BuildMenu()
+    /// <summary>Brings the widget in front of other windows for a few seconds, or longer while the mouse is on it.</summary>
+    public void Peek()
+    {
+        if (Settings.Current.OnTop) return;
+        if (_peek.IsEnabled) { EndPeek(); return; }
+        _peek.Start();
+        Topmost = true;
+    }
+
+    private void EndPeek()
+    {
+        _peek.Stop();
+        Topmost = Settings.Current.OnTop;
+        SendToBack();
+    }
+
+    public void OpenMenu(bool quickInfo)
+    {
+        var menu = BuildMenu(quickInfo);
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
+        // Without the focus, a click elsewhere wouldn't close it.
+        if (PresentationSource.FromVisual(menu) is HwndSource source) SetForegroundWindow(source.Handle);
+    }
+
+    private void AddQuickInfo(ContextMenu menu, Snapshot s)
+    {
+        var now = DateTimeOffset.Now;
+        MenuItem Info(FrameworkElement content) => new() { Header = content, IsHitTestVisible = false, Focusable = false };
+        menu.Items.Add(Info(Label(Summary(s, now).Headline, _theme.Ink, 15, weight: FontWeights.SemiBold)));
+        foreach (var provider in s.Usage)
+        {
+            var spent = provider.Limits.Any(l => l.UsedPercent >= 100 && !(l.ResetsAt <= now));
+            menu.Items.Add(Info(Columns(Label(provider.Name, _theme.Soft), Label(Format.Usage(provider, now), spent ? _theme.Bad : _theme.Ink))));
+        }
+        if (s.Agents.Count > 0) menu.Items.Add(new Separator());
+        foreach (var agent in s.Agents.Take(4))
+        {
+            var tone = agent.State switch
+            {
+                AgentState.NeedsYou => _theme.Warn,
+                AgentState.Working or AgentState.Background => _theme.Working,
+                AgentState.Failed => _theme.Bad,
+                AgentState.Finished when agent.Unseen => _theme.Done,
+                _ => _theme.Soft,
+            };
+            var title = Label(agent.Title, _theme.Ink);
+            title.MaxWidth = 190;
+            var item = new MenuItem { Header = Columns(title, Label(Format.Status(agent, now), tone)) };
+            item.Click += (_, _) => OpenT3();
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+    }
+
+    public ContextMenu BuildMenu(bool quickInfo)
     {
         MenuItem Item(string header, Action click, bool? isChecked = null)
         {
@@ -345,19 +402,21 @@ public sealed class WidgetWindow : Window
             return item;
         }
         var menu = new ContextMenu();
+        MenuStyle.Apply(menu, _theme);
+        TextOptions.SetTextFormattingMode(menu, TextFormattingMode.Display);
+        menu.FontFamily = FontFamily;
+        menu.FontSize = FontSize;
+        if (quickInfo && _last is { } last) AddQuickInfo(menu, last);
         menu.Items.Add(Item("Open T3 Code", OpenT3));
         menu.Items.Add(new Separator());
         var themes = new MenuItem { Header = "Theme" };
         foreach (var theme in Theme.All)
         {
-            var item = Item($"{theme.Name} ({theme.Dog})", () =>
+            themes.Items.Add(Item($"{theme.Name} ({theme.Dog})", () =>
             {
                 Settings.Save(Settings.Current with { Theme = theme.Name });
                 ApplyTheme(theme);
-                foreach (MenuItem other in themes.Items) other.IsChecked = other.Tag == theme;
-            }, theme == _theme);
-            item.Tag = theme;
-            themes.Items.Add(item);
+            }, theme == _theme));
         }
         menu.Items.Add(themes);
         menu.Items.Add(Item("Show the dog", () =>
@@ -365,6 +424,8 @@ public sealed class WidgetWindow : Window
             Settings.Save(Settings.Current with { ShowDog = !Settings.Current.ShowDog });
             UpdateDog();
         }, Settings.Current.ShowDog));
+        menu.Items.Add(Item("Show the taskbar icon", () =>
+            Settings.Save(Settings.Current with { TrayIcon = !Settings.Current.TrayIcon }), Settings.Current.TrayIcon));
         menu.Items.Add(Item("Keep on top of other windows", () =>
         {
             Settings.Save(Settings.Current with { OnTop = !Settings.Current.OnTop });
@@ -433,7 +494,7 @@ public sealed class WidgetWindow : Window
     private IntPtr StayBehind(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         const int windowPosChanging = 0x0046, noZOrder = 0x0004;
-        if (message == windowPosChanging && !Settings.Current.OnTop)
+        if (message == windowPosChanging && !Settings.Current.OnTop && !_peek.IsEnabled)
         {
             var pos = Marshal.PtrToStructure<WindowPos>(lParam);
             pos.InsertAfter = 1; // HWND_BOTTOM
@@ -451,5 +512,6 @@ public sealed class WidgetWindow : Window
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, int flags);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
 }
