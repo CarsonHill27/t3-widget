@@ -64,11 +64,27 @@ The widget reads files T3 Code already keeps in `%USERPROFILE%\.t3` (or `T3CODE_
 
 It opens these files read-only and never touches your logins. The only thing it goes online for is updates. Its own settings are in `%LOCALAPPDATA%\T3Widget`.
 
-These files aren't a public API, so a T3 Code update may break the widget. It was built against T3 Code 0.1.18.
+These files aren't a public API, so a T3 Code update may break the widget. It was built against T3 Code 0.1.18. [How it works](docs/how-it-works.md) has the details.
 
 ## Updates
 
 The widget looks for a new release on this page shortly after it starts and every six hours. It downloads the new exe, checks it against the checksum GitHub publishes, swaps it in and restarts. If the new version doesn't start, it goes back to the old one. To stop this, right-click the widget and turn off **Update automatically**.
+
+## If something's wrong
+
+| Problem | Try this |
+| --- | --- |
+| Windows asks for .NET when you open it | Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64) |
+| Nothing happens when you open it | It may already be running behind your other windows. Look for the dog by the clock or behind the **^** arrow |
+| "No usage limits found" | Open T3 Code and look at your usage there once |
+| Usage looks out of date | T3 Code decides when to check it. The bottom line shows how old it is |
+| "Can't read T3 Code's data" | A T3 Code update may have changed its files. [Open an issue](https://github.com/CarsonHill27/t3-widget/issues/new) with both version numbers |
+
+## Uninstall
+
+1. Right-click the widget and turn off **Start with Windows**.
+2. Choose **Quit widget**.
+3. Delete `T3Widget.exe` and the `%LOCALAPPDATA%\T3Widget` folder.
 
 ## Build it yourself
 
@@ -79,7 +95,9 @@ dotnet publish -c Release -o app
 .\app\T3Widget.exe
 ```
 
-To release an update, raise `<Version>` in `T3Widget.csproj` and push to `main`. GitHub Actions builds the exe and publishes the release.
+## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to report a bug, make a change or publish a release. Changes in each version are in the [changelog](CHANGELOG.md). Coding agents should start with [AGENTS.md](AGENTS.md).
 
 ## License
 

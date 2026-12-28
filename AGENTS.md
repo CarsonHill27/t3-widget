@@ -1,0 +1,63 @@
+# Working on T3 Widget
+
+Instructions for coding agents. People are welcome to read it too, but [CONTRIBUTING.md](CONTRIBUTING.md) is the shorter start.
+
+T3 Widget is a Windows desktop widget (C#, WPF, .NET 10) that shows T3 Code's usage limits and thread status. It reads T3 Code's local files. [docs/how-it-works.md](docs/how-it-works.md) explains those files, the status rules and the updater. Read it before changing `T3Data.cs` or `Updater.cs`.
+
+## Rules that matter most
+
+1. **Raising `<Version>` ships to everyone.** When a push to `main` contains a version that hasn't been released, GitHub Actions publishes it and every installed widget installs it within hours. Only raise it when the user asked for a release and the build has been run and looked at. Leave it alone for docs and unfinished work.
+2. **Never write to T3 Code's files.** Open the database read-only, with pooling off, and close it after each read. Share files with `FileShare.ReadWrite | FileShare.Delete`.
+3. **No network use apart from the updater.** No telemetry, and never read T3 Code's logins, tokens or `secrets` folder.
+4. **Don't loosen the updater's checks.** It must refuse a download without a SHA-256 checksum, one that doesn't match, or one from any address other than this repo's releases. It must put the old exe back if the new one doesn't report that it started.
+5. **Keep personal data out of the repo.** Thread and project names are private. Screenshots and examples use made-up ones.
+
+## Build and run
+
+```powershell
+dotnet build -c Release
+dotnet publish -c Release -o "$env:TEMP\t3widget-test"
+& "$env:TEMP\t3widget-test\T3Widget.exe"
+```
+
+- Only one widget runs at a time. A second one exits silently, so quit the running one first.
+- `app\` is ignored by Git, and `app\T3Widget.exe` may be the copy someone uses every day. Publish test builds somewhere else.
+- Build scratch goes to `%LOCALAPPDATA%\T3Widget\build` (see `Directory.Build.props`), because this folder may be synced by OneDrive.
+- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`.
+- `T3CODE_HOME` doesn't move the widget's own settings. Those are always in `%LOCALAPPDATA%\T3Widget\settings.json`, so back that file up before testing anything that changes them.
+
+## Where things are
+
+| File | What it does |
+| --- | --- |
+| `App.cs` | Start-up, the refresh loop and the update flow |
+| `T3Data.cs` | Reads T3 Code's files, works out thread status and pace, and formats times |
+| `WidgetWindow.cs` | The widget's layout, menu, dragging, and staying on the desktop |
+| `TrayIcon.cs` | The dog by the clock: image, dot, hover text and clicks |
+| `Dog.cs` | Pixel art and animation for the four breeds |
+| `Visuals.cs` | Gauges, working dots and confetti |
+| `Theme.cs` | Colours for each theme, and which dog goes with it |
+| `MenuStyle.cs` | The look of the right-click menu |
+| `Settings.cs` | Loads and saves settings |
+| `Updater.cs` | Finds, checks, installs and rolls back releases |
+
+## Conventions
+
+- Keep dependencies to `Microsoft.Data.Sqlite`. WinForms is only there for the taskbar icon.
+- The interface is built in C#, not XAML, apart from the menu template.
+- Every theme is dark. That was the owner's choice, so don't add a light one.
+- Solid amber (`Theme.Alert`) means "an agent needs you" and nothing else.
+- Animations run a few times a second and must stop when Windows' **Animation effects** setting is off.
+- New settings need a default, so files saved by older versions still load.
+- Interface text is short, in plain words and sentence case.
+
+## Before you say it's done
+
+There are no automated tests in the repo yet, so check by hand and say what you did and didn't check:
+
+- It builds with no warnings.
+- You ran it and looked at it, in every theme if you changed how something looks.
+- Status changes: try made-up data covering needs you, working, background task, finished, failed, stopped, settled, snoozed and subagent threads.
+- Updater changes: try a good update, a wrong checksum, and a new version that fails to start.
+- CPU use stays at a few percent of one core.
+- `README.md`, `CHANGELOG.md` and these docs still match the code.

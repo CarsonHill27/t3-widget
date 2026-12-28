@@ -1,0 +1,29 @@
+# Changelog
+
+## Unreleased
+
+- Added documentation for users, contributors and coding agents.
+
+## 1.4.0 (2026-12-27)
+
+- Every theme is now dark. Charcoal replaces Daylight and keeps the Bernese.
+
+## 1.3.0 (2026-12-27)
+
+- Added a taskbar icon with a status dot, a hover summary and a quick-info menu. Left-click it to bring the widget forward for a few seconds.
+- The exe has its own icon.
+
+## 1.2.0 (2026-12-27)
+
+- Four dogs, one for each theme, replace the cat.
+- The dog gets a bone when a thread finishes.
+
+## 1.1.0 (2026-12-27)
+
+- Added themes, a pixel cat, confetti and block-style gauges.
+- Added a mark for how much of a limit's time has passed, and a guess at when you'd run out.
+- The right-click menu matches the theme.
+
+## 1.0.0 (2026-12-27)
+
+- First release: usage limits, reset times, thread status and automatic updates.
