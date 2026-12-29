@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.1 (2026-12-29)
 
 - The widget draws a thin separator line between the providers' usage limits and the local Qwen Code section, so the two blocks don't run together.
 - Fixed the token pop-out sometimes settling on a half-read report, which could leave Qwen's usage out of view.
