@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -181,6 +182,9 @@ public sealed class UsageWindow : Window
     private Theme _theme;
     private bool _open, _scanning;
     private int _gen;
+    // Renders are numbered as they're queued. The dispatcher draws by priority, not queue order,
+    // so an older partial report can overtake a newer one; only the newest is ever drawn.
+    private int _renderSeq, _appliedSeq;
     private TokenReport? _report;
 
     public UsageWindow(Theme theme)
@@ -387,15 +391,19 @@ public sealed class UsageWindow : Window
                     var at = DateTime.UtcNow;
                     if (at - lastRender < TimeSpan.FromMilliseconds(180)) return;
                     lastRender = at;
-                    Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (gen == _gen && _open) Render(report); });
+                    var seq = Interlocked.Increment(ref _renderSeq);
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                        () => { if (gen == _gen && _open && seq > _appliedSeq) { _appliedSeq = seq; Render(report); } });
                 });
                 if (gen != _gen) return;
-                Dispatcher.BeginInvoke(() => { if (gen == _gen && _open) Render(final); });
+                var seq = Interlocked.Increment(ref _renderSeq);
+                Dispatcher.BeginInvoke(() => { if (gen == _gen && _open && seq > _appliedSeq) { _appliedSeq = seq; Render(final); } });
             }
             catch (Exception e)
             {
                 if (gen != _gen) return;
-                Dispatcher.BeginInvoke(() => { if (gen == _gen && _open) _status.Text = e.Message; });
+                var seq = Interlocked.Increment(ref _renderSeq);
+                Dispatcher.BeginInvoke(() => { if (gen == _gen && _open && seq > _appliedSeq) { _appliedSeq = seq; _status.Text = e.Message; } });
             }
             finally { _scanning = false; }
         });

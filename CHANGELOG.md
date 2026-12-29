@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The widget draws a thin separator line between the providers' usage limits and the local Qwen Code section, so the two blocks don't run together.
+- Fixed the token pop-out sometimes settling on a half-read report, which could leave Qwen's usage out of view.
+
 ## 1.6.0 (2026-12-29)
 
 - Click the usage section, or choose **Token usage…** in the right-click menu, and a pop-out window opens with the token details: an all-provider total with a stacked bar and key, a 14-day trend, provider breakdowns and a row per agent splitting tokens into input, cache writes, cache reads, output and thinking, with exact numbers on hover.

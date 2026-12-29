@@ -25,6 +25,7 @@ public sealed class WidgetWindow : Window
     private readonly TextBlock _subline = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
     private readonly Border _ledge = new() { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 0, 0, 12) };
     private readonly Border _divider = new() { Height = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 2, 0, 8) };
+    private readonly Border _sectionLine = new() { Height = 2, CornerRadius = new CornerRadius(1), Margin = new Thickness(0, 0, 0, 10) };
     private readonly Dog _dog = new();
     private readonly Border _dogBox;
     private readonly Confetti _confetti = new();
@@ -101,7 +102,7 @@ public sealed class WidgetWindow : Window
         Background = Paint(theme.Surface);
         Foreground = _headline.Foreground = Paint(theme.Ink);
         _subline.Foreground = Paint(theme.Soft);
-        _ledge.Background = _divider.Background = Paint(theme.Track);
+        _ledge.Background = _divider.Background = _sectionLine.Background = Paint(theme.Track);
         _usageWindow?.ApplyTheme(theme);
         _drawn = "";
         if (_last is { } last) Render(last);
@@ -128,6 +129,7 @@ public sealed class WidgetWindow : Window
 
         (_headline.Text, _subline.Text) = Summary(s, now);
         foreach (var provider in s.Usage) AddProvider(provider, now);
+        if (s.Usage.Count > 0 && s.LocalQwen is not null) _usage.Children.Add(_sectionLine);
         if (s.LocalQwen is { } qwen) AddLocalModel(qwen, now);
         if (s.Usage.Count == 0 && s.LocalQwen is null) _usage.Children.Add(Label("No usage limits found. Open T3 Code to load them.", _theme.Soft, wrap: true, bottom: 10));
 
