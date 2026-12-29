@@ -58,6 +58,7 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 - New settings need a default, so files saved by older versions still load.
 - Change `Topmost` through `SetTopmost`. Set directly, it does nothing while the desktop owns the window, even though the property reads as true.
 - Don't take the focus for the menu when the widget is already active. It closes the menu.
+- When background work queues interface updates, number them and draw only the newest. The dispatcher runs by priority, not queue order, so an older update can overtake a newer one.
 - Interface text is short, in plain words and sentence case.
 
 ## Before you say it's done
@@ -68,7 +69,7 @@ There are no automated tests in the repo yet, so check by hand and say what you 
 - You ran it and looked at it, in every theme if you changed how something looks.
 - Status changes: try made-up data covering needs you, working, background task, finished, failed, stopped, settled, snoozed and subagent threads.
 - Local Qwen changes: try made-up data covering active, idle, needs you, runs today and total, context usage and the local `strata` server, and confirm the section stays hidden when Qwen is absent and has no runs.
-- Usage window changes: open it from the usage section and the menu, look at it in every theme, drag it and reopen to check the position sticks, and close it with Escape and ×.
+- Usage window changes: open it from the usage section and the menu, look at it in every theme, drag it and reopen to check the position sticks, let a scan finish and check the report settles on the finished totals rather than a half-read one, and close it with Escape and ×.
 - Updater changes: try a good update, a wrong checksum, and a new version that fails to start.
 - Menu changes: right-click the widget and the taskbar icon with a real mouse. Each menu must stay open, and close when you click elsewhere. Simulated clicks can pass when real ones fail, because they don't make the widget active.
 - Window changes: with another window covering the widget, try left-clicking the taskbar icon and turning **Keep on top of other windows** on and off.
