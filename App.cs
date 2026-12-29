@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Threading;
@@ -19,6 +20,9 @@ public static class App
         if (!first) return;
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.DispatcherUnhandledException += (_, e) => { LogCrash(e.Exception); e.Handled = true; };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => LogCrash(e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString() ?? "unknown"));
+        TaskScheduler.UnobservedTaskException += (_, e) => { LogCrash(e.Exception); e.SetObserved(); };
         var data = new T3Data(T3Data.DefaultHome);
         _window = new WidgetWindow();
         _window.Show();
@@ -71,7 +75,7 @@ public static class App
     private static async Task UpdateIfNewer()
     {
         if (Environment.ProcessPath is not { } exe) return;
-        Updater.CleanUp(exe);
+        try { Updater.CleanUp(exe); } catch (Exception e) { LogCrash(e); } // Clean-up runs even when updates are off; a failure here must not stop the widget.
         if (!Settings.Current.AutoUpdate) return;
         try
         {
@@ -101,5 +105,18 @@ public static class App
             if (!installed) Settings.Save(Settings.Current with { SkipVersion = update.Version.ToString() });
         }
         catch (Exception) { } // Offline, rate limited or a locked file: try again in six hours.
+    }
+
+    private static void LogCrash(Exception e)
+    {
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T3Widget");
+            Directory.CreateDirectory(dir);
+            var log = Path.Combine(dir, "crash.log");
+            if (File.Exists(log) && new FileInfo(log).Length > 1_000_000) File.Delete(log);
+            File.AppendAllText(log, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {Environment.ProcessPath ?? "T3Widget"}{Environment.NewLine}{e}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch { } // Recording a crash must never be what brings the widget down.
     }
 }

@@ -4,6 +4,7 @@
 
 - Click the usage section, or choose **Token usage…** in the right-click menu, and a pop-out window opens with the token details: an all-provider total with a stacked bar and key, a 14-day trend, provider breakdowns and a row per agent splitting tokens into input, cache writes, cache reads, output and thinking, with exact numbers on hover.
 - The pop-out reads Claude Code's, Codex's and Qwen Code's own session logs while it is open, matches them to T3 Code threads, fills in as files finish scanning and remembers where you put it. Escape or × closes it.
+- The widget now records unexpected errors in `%LOCALAPPDATA%\T3Widget\crash.log` instead of vanishing without a trace, and the update clean-up step can no longer crash it.
 
 ## 1.5.0 (2026-12-29)
 
