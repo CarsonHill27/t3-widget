@@ -109,7 +109,7 @@ public sealed class WidgetWindow : Window
         // Redraw only when something visible changed, so tooltips and CPU are left alone.
         var key = JsonSerializer.Serialize(new
         {
-            s.Usage, s.T3Running, Minute = now.ToString("HHmm"),
+            s.Usage, s.T3Running, s.LocalQwen, Minute = now.ToString("HHmm"),
             Agents = s.Agents.Select(a => new { a, Text = Format.Status(a, now) }),
         });
         UpdateDog();
@@ -121,7 +121,8 @@ public sealed class WidgetWindow : Window
 
         (_headline.Text, _subline.Text) = Summary(s, now);
         foreach (var provider in s.Usage) AddProvider(provider, now);
-        if (s.Usage.Count == 0) _usage.Children.Add(Label("No usage limits found. Open T3 Code to load them.", _theme.Soft, wrap: true, bottom: 10));
+        if (s.LocalQwen is { } qwen) AddLocalModel(qwen, now);
+        if (s.Usage.Count == 0 && s.LocalQwen is null) _usage.Children.Add(Label("No usage limits found. Open T3 Code to load them.", _theme.Soft, wrap: true, bottom: 10));
 
         foreach (var agent in s.Agents.Take(MaxAgents)) _agents.Children.Add(AgentRow(agent, now));
         if (s.Agents.Count == 0) _agents.Children.Add(Label("No open threads. Start one in T3 Code and it shows up here.", _theme.Soft, wrap: true));
@@ -158,7 +159,11 @@ public sealed class WidgetWindow : Window
         var done = s.Agents.Count(a => a is { State: AgentState.Finished, Unseen: true });
         var headline =
             asking > 0 ? asking == 1 ? "1 agent needs you" : $"{asking} agents need you"
+            : s.LocalQwen is { NeedsYou: > 0 } qAsk
+                ? qAsk.NeedsYou == 1 ? "Qwen needs you" : $"{qAsk.NeedsYou} Qwen need you"
             : working > 0 ? working == 1 ? "1 agent working" : $"{working} agents working"
+            : s.LocalQwen is { ActiveRuns: > 0 } qwen
+                ? qwen.ActiveRuns == 1 ? "Qwen running" : $"{qwen.ActiveRuns} Qwen running"
             : failed > 0 ? failed == 1 ? "1 thread failed" : $"{failed} threads failed"
             : done > 0 ? done == 1 ? "1 thread finished" : $"{done} threads finished"
             : "All quiet";
@@ -180,8 +185,8 @@ public sealed class WidgetWindow : Window
         if (DateTime.UtcNow < _treatUntil) return Mood.Treat;
         if (DateTime.UtcNow < _happyUntil) return Mood.Happy;
         if (_last is not { T3Running: true } s) return Mood.Asleep;
-        return s.Agents.Any(a => a.State == AgentState.NeedsYou) ? Mood.Alert
-            : s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background) ? Mood.Working : Mood.Asleep;
+        return s.Agents.Any(a => a.State == AgentState.NeedsYou) || s.LocalQwen?.NeedsYou > 0 ? Mood.Alert
+            : s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background) || s.LocalQwen?.InUse == true ? Mood.Working : Mood.Asleep;
     }
 
     private void UpdateDog()
@@ -242,6 +247,67 @@ public sealed class WidgetWindow : Window
             if (runsOut > now) bottom.ToolTip = "A guess, if you keep using it at the same average rate.";
             _usage.Children.Add(bottom);
         }
+        _usage.Children.Add(new Border { Height = 12 });
+    }
+
+    private void AddLocalModel(LocalModelStatus qwen, DateTimeOffset now)
+    {
+        var tone = qwen.NeedsYou > 0 ? _theme.Warn
+            : qwen.ActiveRuns > 0 || qwen.BackgroundTasks > 0 ? _theme.Working
+            : qwen.ServerRunning ? _theme.Done : _theme.Soft;
+
+        var titleRow = new Grid { Background = Brushes.Transparent };
+        titleRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        titleRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+
+        var nameLabel = Label(qwen.Name, _theme.Ink, 15, weight: FontWeights.SemiBold);
+        Grid.SetColumn(nameLabel, 0);
+        titleRow.Children.Add(nameLabel);
+
+        var rightPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        if (qwen.ActiveRuns > 0 || qwen.BackgroundTasks > 0)
+        {
+            var dots = new WorkingDots(tone);
+            _dots.Add(dots);
+            rightPanel.Children.Add(dots);
+        }
+        rightPanel.Children.Add(Label(Format.LocalStatus(qwen), tone, 13));
+        Grid.SetColumn(rightPanel, 1);
+        titleRow.Children.Add(rightPanel);
+
+        _usage.Children.Add(titleRow);
+
+        if (qwen.ModelName is { Length: > 0 } model)
+            _usage.Children.Add(Label(model, _theme.Soft, 12, top: 1));
+
+        if (qwen.InUse && qwen.ContextUsedTokens is { } used && qwen.ContextMaxTokens is > 0 and { } max)
+        {
+            var pct = Math.Clamp(used * 100.0 / max, 0, 100);
+            var contextRow = Columns(
+                Label("Context", _theme.Soft, 12),
+                Label($"{Format.Tokens(used)} / {Format.Tokens(max)}", _theme.Ink, 12));
+            contextRow.Margin = new Thickness(0, 5, 0, 4);
+            _usage.Children.Add(contextRow);
+
+            var gauge = new Gauge(_theme, danger: pct >= 90, elapsed: null);
+            var id = qwen.Name + "Context";
+            gauge.Fill(_shown.GetValueOrDefault(id), pct, Animate);
+            _shown[id] = pct;
+            _usage.Children.Add(gauge);
+        }
+
+        var stats = Columns(
+            Label(Format.LocalRuns(qwen), _theme.Soft, 12),
+            Label(qwen.LastRunAt is { } last ? (qwen.ActiveRuns > 0 ? "Active now" : $"{Format.Span(now - last)} ago") : "", _theme.Soft, 12));
+        stats.Margin = new Thickness(0, 3, 0, 0);
+        _usage.Children.Add(stats);
+
         _usage.Children.Add(new Border { Height = 12 });
     }
 
@@ -373,6 +439,12 @@ public sealed class WidgetWindow : Window
         {
             var spent = provider.Limits.Any(l => l.UsedPercent >= 100 && !(l.ResetsAt <= now));
             menu.Items.Add(Info(Columns(Label(provider.Name, _theme.Soft), Label(Format.Usage(provider, now), spent ? _theme.Bad : _theme.Ink))));
+        }
+        if (s.LocalQwen is { } qwen)
+        {
+            var tone = qwen.NeedsYou > 0 ? _theme.Warn
+                : qwen.ActiveRuns > 0 || qwen.BackgroundTasks > 0 ? _theme.Working : _theme.Soft;
+            menu.Items.Add(Info(Columns(Label(qwen.Name, _theme.Soft), Label(Format.LocalSummary(qwen, now), tone))));
         }
         if (s.Agents.Count > 0) menu.Items.Add(new Separator());
         foreach (var agent in s.Agents.Take(4))

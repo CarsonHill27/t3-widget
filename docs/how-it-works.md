@@ -48,6 +48,19 @@ An agent that ends its message with a question, without formally asking for inpu
 
 To tell whether T3 Code is open, the widget checks that the process in `userdata\server-runtime.json` is running.
 
+## Local Qwen
+
+The widget also shows the state of local Qwen Code, if you use it. It's worked out from the same files:
+
+- **Cache metadata.** A `caches\*.json` file counts as Qwen when its `instanceId` or `displayName` contains "qwen", ignoring case. The widget reads its `displayName`, its `enabled` flag and its default model's `name` or `slug` (the first model marked `isDefault`, or the first one otherwise). An enabled entry wins over a disabled one.
+- **Runs and context,** from `userdata\statev2.sqlite`:
+  - Run counts come from `orchestration_v2_projection_runs`, skipping `rolled_back` runs and counting subagent runs too. A run counts as Qwen when its provider instance or selected model contains "qwen". Active runs are `running`, `waiting`, `preparing`, `starting` or `queued` on a thread that isn't deleted. "Today" and "failed today" use the local calendar day of `requested_at`.
+  - Background tasks and context usage come from `orchestration_v2_projection_provider_threads`: a thread has a background task when its `pendingBackgroundTasks` list isn't empty and no run of it is active, and context usage comes from the newest active Qwen provider thread, falling back to the newest one with both values set.
+  - "Needs you" counts pending requests in `orchestration_v2_projection_runtime_requests` on non-deleted threads whose latest non-rolled-back run is Qwen.
+- **Server readiness.** The widget checks for a local `strata` process when Qwen is configured or has run. When nothing needs you and nothing is running, it shows "Ready" if the process exists and "Idle" if it doesn't.
+
+The database is opened once per refresh — read-only, with pooling off — and shared with the thread reads above. The whole section is hidden when Qwen isn't configured and has no recorded runs, so users without it see no change.
+
 ## Staying on the desktop
 
 The widget's window is owned by the Windows desktop and kept behind other windows, so that "Show desktop" shouldn't hide it. Restarting Explorer closes windows owned by the desktop, so the widget checks for that and opens itself again.

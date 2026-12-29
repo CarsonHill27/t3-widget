@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added local Qwen status in the widget, taskbar tooltip and quick-info menu: active, idle and ready states, running counts, today, total and failed run counts (including subagents), a context gauge while it works, and the last run time.
+- Designated local Qwen (`Qwen Code`) as the project's coding agent in `AGENTS.md`, and updated the docs.
+
 ## 1.4.1 (2026-12-27)
 
 - Fixed the right-click menu on the widget closing as soon as it opened.

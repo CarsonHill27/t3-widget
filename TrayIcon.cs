@@ -24,7 +24,7 @@ public sealed class TrayIcon : IDisposable
     {
         var now = DateTimeOffset.Now;
         var badge = Badge(s, theme);
-        var awake = s.T3Running && s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background or AgentState.NeedsYou);
+        var awake = s.T3Running && (s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background or AgentState.NeedsYou) || s.LocalQwen?.InUse == true);
         var size = Forms.SystemInformation.SmallIconSize.Width;
         var key = $"{theme.Name} {badge} {awake} {size}";
         if (key != _drawn)
@@ -41,16 +41,17 @@ public sealed class TrayIcon : IDisposable
 
     public static Color? Badge(Snapshot s, Theme theme) =>
         !s.T3Running ? null
-        : s.Agents.Any(a => a.State == AgentState.NeedsYou) ? Theme.Alert
+        : s.Agents.Any(a => a.State == AgentState.NeedsYou) || s.LocalQwen?.NeedsYou > 0 ? Theme.Alert
         : s.Agents.Any(a => a is { State: AgentState.Failed, Unseen: true }) ? theme.Bad
-        : s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background) ? theme.Working
+        : s.Agents.Any(a => a.State is AgentState.Working or AgentState.Background) || s.LocalQwen is { ActiveRuns: > 0 } or { BackgroundTasks: > 0 } ? theme.Working
         : s.Agents.Any(a => a is { State: AgentState.Finished, Unseen: true }) ? theme.Done
         : null;
 
     public static string Tooltip(Snapshot s, DateTimeOffset now)
     {
         var lines = new[] { WidgetWindow.Summary(s, now).Headline }
-            .Concat(s.Usage.Select(p => $"{p.Name}: {Format.Usage(p, now)}"));
+            .Concat(s.Usage.Select(p => $"{p.Name}: {Format.Usage(p, now)}"))
+            .Concat(s.LocalQwen is { } qwen ? new[] { $"{qwen.Name}: {Format.LocalSummary(qwen, now)}" } : []);
         var text = "";
         // Windows allows 127 characters, so stop at the last whole line that fits.
         foreach (var line in lines)

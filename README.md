@@ -1,6 +1,6 @@
 # T3 Widget
 
-A small Windows desktop widget for [T3 Code](https://github.com/pingdotgg/t3code). It shows how much of each agent's usage limit is gone, when the limit resets, and which threads are working, finished or waiting for you. A pixel dog acts it all out.
+A small Windows desktop widget for [T3 Code](https://github.com/pingdotgg/t3code). It shows how much of each agent's usage limit is gone, when the limit resets, and which threads are working, finished or waiting for you. If you use local Qwen Code, it shows Qwen too: whether it's running, how many runs are active, runs today and in total, context usage while it works, and whether its local server is ready. A pixel dog acts it all out.
 
 ![The widget in its four themes: Midnight, Blossom, Matcha and Charcoal. Each shows a different pixel dog, usage gauges for Claude and Codex, and a list of threads with one highlighted because it needs input](docs/screenshot.png)
 
@@ -61,6 +61,7 @@ The widget reads files T3 Code already keeps in `%USERPROFILE%\.t3` (or `T3CODE_
 | --- | --- | --- |
 | Usage limits and reset times | `caches\*.json` | Every 2 seconds, but T3 Code itself only updates them now and then |
 | Thread status | `userdata\statev2.sqlite` | Every 2 seconds |
+| Local Qwen status | `caches\*.json`, `userdata\statev2.sqlite` and the local `strata` process | Every 2 seconds, and only when Qwen is configured or has run |
 
 It opens these files read-only and never touches your logins. The only thing it goes online for is updates. Its own settings are in `%LOCALAPPDATA%\T3Widget`.
 

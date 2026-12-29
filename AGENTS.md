@@ -4,6 +4,10 @@ Instructions for coding agents. People are welcome to read it too, but [CONTRIBU
 
 T3 Widget is a Windows desktop widget (C#, WPF, .NET 10) that shows T3 Code's usage limits and thread status. It reads T3 Code's local files. [docs/how-it-works.md](docs/how-it-works.md) explains those files, the status rules, the updater and how the window behaves. Read it before changing `T3Data.cs`, `Updater.cs`, or the menu and desktop code in `WidgetWindow.cs`.
 
+## Coding agent
+
+Local Qwen (`Qwen Code`, registered as `acpRegistry_qwen_code`, running locally via Strata) is the coding agent for this project. The orchestrator delegates coding tasks to Qwen agents, then reviews and verifies their changes — building, running and testing by hand — before pushing.
+
 ## Rules that matter most
 
 1. **Raising `<Version>` ships to everyone.** When a push to `main` contains a version that hasn't been released, GitHub Actions publishes it and every installed widget installs it within hours. Only raise it when the user asked for a release and the build has been run and looked at. Leave it alone for docs and unfinished work.
@@ -31,7 +35,7 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 | File | What it does |
 | --- | --- |
 | `App.cs` | Start-up, the refresh loop and the update flow |
-| `T3Data.cs` | Reads T3 Code's files, works out thread status and pace, and formats times |
+| `T3Data.cs` | Reads T3 Code's files, works out thread status, pace and local Qwen's state, and formats times |
 | `WidgetWindow.cs` | The widget's layout, menu, dragging, and staying on the desktop |
 | `TrayIcon.cs` | The dog by the clock: image, dot, hover text and clicks |
 | `Dog.cs` | Pixel art and animation for the four breeds |
@@ -60,6 +64,7 @@ There are no automated tests in the repo yet, so check by hand and say what you 
 - It builds with no warnings.
 - You ran it and looked at it, in every theme if you changed how something looks.
 - Status changes: try made-up data covering needs you, working, background task, finished, failed, stopped, settled, snoozed and subagent threads.
+- Local Qwen changes: try made-up data covering active, idle, needs you, runs today and total, context usage and the local `strata` server, and confirm the section stays hidden when Qwen is absent and has no runs.
 - Updater changes: try a good update, a wrong checksum, and a new version that fails to start.
 - Menu changes: right-click the widget and the taskbar icon with a real mouse. Each menu must stay open, and close when you click elsewhere. Simulated clicks can pass when real ones fail, because they don't make the widget active.
 - Window changes: with another window covering the widget, try left-clicking the taskbar icon and turning **Keep on top of other windows** on and off.

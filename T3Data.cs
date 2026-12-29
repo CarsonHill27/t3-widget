@@ -26,7 +26,27 @@ public record Limit(string Label, double UsedPercent, DateTimeOffset? ResetsAt, 
 }
 public record ProviderUsage(string Name, DateTimeOffset? CheckedAt, IReadOnlyList<Limit> Limits);
 public record Agent(string Id, string Title, string Project, AgentState State, DateTimeOffset Since, bool Unseen);
-public record Snapshot(IReadOnlyList<ProviderUsage> Usage, IReadOnlyList<Agent> Agents, bool T3Running);
+
+/// <summary>Local Qwen Code usage and run state, inferred from T3 Code's own cache and database files.</summary>
+public record LocalModelStatus(
+    string Name,
+    string? ModelName,
+    bool Configured,
+    bool ServerRunning,
+    int ActiveRuns,
+    int BackgroundTasks,
+    int NeedsYou,
+    int RunsToday,
+    int TotalRuns,
+    int FailedToday,
+    long? ContextUsedTokens,
+    long? ContextMaxTokens,
+    DateTimeOffset? LastRunAt)
+{
+    public bool InUse => ActiveRuns > 0 || BackgroundTasks > 0 || NeedsYou > 0;
+}
+
+public record Snapshot(IReadOnlyList<ProviderUsage> Usage, IReadOnlyList<Agent> Agents, bool T3Running, LocalModelStatus? LocalQwen = null);
 
 /// <summary>Reads T3 Code's local files. Never writes to them and never opens a network connection.</summary>
 public sealed class T3Data(string home)
@@ -39,8 +59,16 @@ public sealed class T3Data(string home)
     // Last good read per provider, for when T3 Code is halfway through rewriting a file.
     private readonly Dictionary<string, ProviderUsage> _lastUsage = [];
     private readonly Dictionary<string, DateTime> _readAt = [];
+    private readonly Dictionary<string, QwenMeta> _lastQwenMeta = [];
 
-    public Snapshot Read() => new(ReadUsage(), ReadAgents(DateTimeOffset.UtcNow), IsRunning());
+    private sealed record QwenMeta(string Name, string? ModelName, bool Enabled);
+
+    public Snapshot Read()
+    {
+        var usage = ReadUsage();
+        var (agents, localQwen) = ReadDatabase(DateTimeOffset.UtcNow);
+        return new Snapshot(usage, agents, IsRunning(), localQwen);
+    }
 
     public IReadOnlyList<ProviderUsage> ReadUsage()
     {
@@ -60,7 +88,9 @@ public sealed class T3Data(string home)
                 using var doc = JsonDocument.Parse(ReadShared(file));
                 _readAt[file] = written;
                 _lastUsage.Remove(file);
+                _lastQwenMeta.Remove(file);
                 if (ParseUsage(doc.RootElement) is { } usage) _lastUsage[file] = usage;
+                if (ParseQwenMeta(doc.RootElement) is { } meta) _lastQwenMeta[file] = meta;
             }
             catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
             if (_lastUsage.TryGetValue(file, out var last)) result.Add(last);
@@ -84,18 +114,69 @@ public sealed class T3Data(string home)
         return new ProviderUsage(Text(root, "displayName") ?? Text(root, "instanceId") ?? "Agent", Date(usage, "checkedAt"), limits);
     }
 
+    /// <summary>Identifies a Qwen provider cache entry and pulls its name, default model and enabled flag.</summary>
+    private static QwenMeta? ParseQwenMeta(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return null;
+        var instanceId = Text(root, "instanceId");
+        var displayName = Text(root, "displayName");
+        var isQwen = (instanceId?.Contains("qwen", StringComparison.OrdinalIgnoreCase) ?? false)
+                  || (displayName?.Contains("qwen", StringComparison.OrdinalIgnoreCase) ?? false);
+        if (!isQwen) return null;
+
+        var enabled = root.TryGetProperty("enabled", out var e) && (e.ValueKind is JsonValueKind.True or JsonValueKind.False) ? e.GetBoolean() : true;
+        string? modelName = null;
+        if (root.TryGetProperty("models", out var models) && models.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var m in models.EnumerateArray())
+                if (m.TryGetProperty("isDefault", out var d) && (d.ValueKind is JsonValueKind.True or JsonValueKind.False) && d.GetBoolean())
+                {
+                    modelName = Text(m, "name") ?? Text(m, "slug");
+                    break;
+                }
+            if (modelName is null)
+                foreach (var m in models.EnumerateArray())
+                    if ((modelName = Text(m, "name") ?? Text(m, "slug")) is not null) break;
+        }
+        return new QwenMeta(displayName ?? instanceId ?? "Qwen", modelName, enabled);
+    }
+
+    /// <summary>The best cached Qwen entry: prefer an enabled one, else the first seen.</summary>
+    private QwenMeta? CurrentQwenMeta()
+    {
+        QwenMeta? first = null;
+        foreach (var meta in _lastQwenMeta.Values)
+        {
+            if (first is null) first = meta;
+            if (meta.Enabled) return meta;
+        }
+        return first;
+    }
+
     private sealed record Row(string Id, string Title, string Project, JsonElement Payload,
         string? RunStatus, DateTimeOffset? RunStarted, DateTimeOffset? RunCompleted, bool HasBackgroundTasks);
 
-    public IReadOnlyList<Agent> ReadAgents(DateTimeOffset now)
+    public IReadOnlyList<Agent> ReadAgents(DateTimeOffset now) => ReadDatabase(now).Agents;
+
+    /// <summary>Opens T3 Code's database once and returns both the agent list and the local Qwen status.</summary>
+    private (IReadOnlyList<Agent> Agents, LocalModelStatus? LocalQwen) ReadDatabase(DateTimeOffset now)
     {
         var path = Path.Combine(home, "userdata", "statev2.sqlite");
-        if (!File.Exists(path)) return [];
+        if (!File.Exists(path))
+            return ([], BuildLocalQwen(0, 0, 0, 0, 0, 0, null, null, null));
+
         // Pooling off: hold no handle on T3 Code's database between reads.
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder
             { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 2 }.ToString());
         db.Open();
 
+        var agents = ReadAgentsFromDb(db, now);
+        var localQwen = ReadLocalQwen(db, now);
+        return (agents, localQwen);
+    }
+
+    private IReadOnlyList<Agent> ReadAgentsFromDb(SqliteConnection db, DateTimeOffset now)
+    {
         var rows = new Dictionary<string, Row>();
         using (var cmd = db.CreateCommand())
         {
@@ -152,6 +233,141 @@ public sealed class T3Data(string home)
             agents.Add(new Agent(row.Id, row.Title, row.Project, state, since, unseen));
         }
         return agents.OrderBy(a => Rank(a)).ThenByDescending(a => a.Since).ToList();
+    }
+
+    // Matches a run to Qwen via its provider instance or the selected model, case-insensitively.
+    private const string QwenRunMatch =
+        "lower(COALESCE(r.provider_instance_id, json_extract(r.payload_json, '$.providerInstanceId'), '')) LIKE '%qwen%' " +
+        "OR lower(COALESCE(json_extract(r.payload_json, '$.modelSelection.model'), '')) LIKE '%qwen%'";
+    private const string QwenThreadMatch =
+        "lower(COALESCE(pt.provider_instance_id, json_extract(pt.payload_json, '$.providerInstanceId'), '')) LIKE '%qwen%'";
+    private const string ActiveRunStatuses = "'running','waiting','preparing','starting','queued'";
+
+    private LocalModelStatus? ReadLocalQwen(SqliteConnection db, DateTimeOffset now)
+    {
+        var today = now.ToLocalTime().Date;
+        var totalRuns = 0; var activeRuns = 0; var runsToday = 0; var failedToday = 0;
+        DateTimeOffset? lastRunAt = null;
+
+        try
+        {
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = $"""
+                    SELECT r.status, r.requested_at, r.completed_at, t.deleted_at
+                    FROM orchestration_v2_projection_runs r
+                    LEFT JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+                    WHERE r.status <> 'rolled_back' AND ({QwenRunMatch})
+                    """;
+                using var read = cmd.ExecuteReader();
+                while (read.Read())
+                {
+                    totalRuns++;
+                    var status = read.IsDBNull(0) ? null : read.GetString(0);
+                    var deleted = !read.IsDBNull(3);
+                    if (status is "running" or "waiting" or "preparing" or "starting" or "queued" && !deleted) activeRuns++;
+
+                    var requested = ParseDate(read.IsDBNull(1) ? null : read.GetString(1));
+                    var completed = ParseDate(read.IsDBNull(2) ? null : read.GetString(2));
+                    if (requested is { } req && req.ToLocalTime().Date == today) runsToday++;
+                    if (status == "failed" && requested is { } failed && failed.ToLocalTime().Date == today) failedToday++;
+
+                    if ((completed ?? requested) is { } last && (lastRunAt is null || last > lastRunAt)) lastRunAt = last;
+                }
+            }
+        }
+        catch (SqliteException) { }
+
+        var backgroundTasks = CountScalar(db, $"""
+            SELECT COUNT(DISTINCT pt.provider_thread_id)
+            FROM orchestration_v2_projection_provider_threads pt
+            JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
+            WHERE t.deleted_at IS NULL AND ({QwenThreadMatch})
+              AND json_array_length(COALESCE(json_extract(pt.payload_json, '$.pendingBackgroundTasks'), '[]')) > 0
+              AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
+                              WHERE r.thread_id = pt.thread_id AND r.status IN ({ActiveRunStatuses}))
+            """);
+
+        var needsYou = CountScalar(db, $"""
+            SELECT COUNT(DISTINCT rr.thread_id)
+            FROM orchestration_v2_projection_runtime_requests rr
+            JOIN orchestration_v2_projection_threads t ON t.thread_id = rr.thread_id
+            LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
+                SELECT run_id FROM orchestration_v2_projection_runs
+                WHERE thread_id = t.thread_id AND status <> 'rolled_back'
+                ORDER BY ordinal DESC LIMIT 1)
+            WHERE rr.status = 'pending' AND t.deleted_at IS NULL
+              AND r.run_id IS NOT NULL AND ({QwenRunMatch})
+            """);
+
+        var (contextUsed, contextMax) = ReadQwenContext(db);
+        return BuildLocalQwen(activeRuns, backgroundTasks, needsYou, totalRuns, runsToday, failedToday, contextUsed, contextMax, lastRunAt);
+    }
+
+    private static int CountScalar(SqliteConnection db, string sql)
+    {
+        try
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            var result = cmd.ExecuteScalar();
+            return result is null or DBNull ? 0 : Convert.ToInt32(result);
+        }
+        catch (SqliteException) { return 0; }
+    }
+
+    /// <summary>Context usage from the newest active Qwen provider thread, falling back to the newest one with both values set.</summary>
+    private static (long? Used, long? Max) ReadQwenContext(SqliteConnection db)
+    {
+        const string select = "SELECT json_extract(pt.payload_json, '$.contextUsage.usedTokens'), json_extract(pt.payload_json, '$.contextUsage.maxTokens')";
+        var from = "FROM orchestration_v2_projection_provider_threads pt";
+
+        var active = QueryContext(db, $"{select} {from} WHERE ({QwenThreadMatch}) AND pt.status = 'active' ORDER BY pt.updated_at DESC LIMIT 1");
+        if (active is { } a && (a.Used is > 0 || a.Max is > 0)) return a;
+
+        return QueryContext(db, $"{select} {from} WHERE ({QwenThreadMatch}) " +
+            "AND json_extract(pt.payload_json, '$.contextUsage.usedTokens') > 0 " +
+            "AND json_extract(pt.payload_json, '$.contextUsage.maxTokens') > 0 " +
+            "ORDER BY pt.updated_at DESC LIMIT 1") ?? (null, null);
+    }
+
+    private static (long? Used, long? Max)? QueryContext(SqliteConnection db, string sql)
+    {
+        try
+        {
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            using var read = cmd.ExecuteReader();
+            if (read.Read())
+                return (read.IsDBNull(0) ? null : read.GetInt64(0), read.IsDBNull(1) ? null : read.GetInt64(1));
+        }
+        catch (SqliteException) { }
+        return null;
+    }
+
+    /// <summary>Builds the local Qwen status, or null when Qwen is absent and has never run, so users without it see no change.</summary>
+    private LocalModelStatus? BuildLocalQwen(int activeRuns, int backgroundTasks, int needsYou,
+        int totalRuns, int runsToday, int failedToday, long? contextUsed, long? contextMax, DateTimeOffset? lastRunAt)
+    {
+        var meta = CurrentQwenMeta();
+        var configured = meta is { Enabled: true };
+        if (!configured && totalRuns == 0 && activeRuns == 0 && backgroundTasks == 0 && needsYou == 0) return null;
+
+        return new LocalModelStatus(
+            meta?.Name ?? "Qwen", meta?.ModelName, configured, IsStrataRunning(),
+            activeRuns, backgroundTasks, needsYou, runsToday, totalRuns, failedToday,
+            contextUsed, contextMax, lastRunAt);
+    }
+
+    private static bool IsStrataRunning()
+    {
+        try
+        {
+            var processes = Process.GetProcessesByName("strata");
+            try { return processes.Length > 0; }
+            finally { foreach (var p in processes) p.Dispose(); }
+        }
+        catch { return false; }
     }
 
     /// <summary>Same order of precedence as T3 Code's own sidebar labels.</summary>
@@ -258,5 +474,31 @@ public static class Format
             AgentState.Finished => $"Finished {span} ago",
             _ => $"Stopped {span} ago",
         };
+    }
+
+    /// <summary>A token count in plain words, such as "950", "12.8k" or "131k".</summary>
+    public static string Tokens(long count) =>
+        count < 1000 ? count.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{count / 1000.0:0.#}k";
+
+    /// <summary>Local Qwen's current state in a few words.</summary>
+    public static string LocalStatus(LocalModelStatus q) =>
+        q.NeedsYou > 0 ? (q.NeedsYou == 1 ? "1 needs you" : $"{q.NeedsYou} need you")
+        : q.ActiveRuns > 0 ? $"{q.ActiveRuns} running"
+        : q.BackgroundTasks > 0 ? $"{q.BackgroundTasks} background"
+        : q.ServerRunning ? "Ready"
+        : "Idle";
+
+    /// <summary>How much local Qwen has run, such as "8 today, 42 total, 1 failed".</summary>
+    public static string LocalRuns(LocalModelStatus q)
+    {
+        var runs = $"{q.RunsToday} today, {q.TotalRuns} total";
+        return q.FailedToday > 0 ? $"{runs}, {q.FailedToday} failed" : runs;
+    }
+
+    /// <summary>A compact one-liner for the tray tooltip, such as "1 running, 8 today".</summary>
+    public static string LocalSummary(LocalModelStatus q, DateTimeOffset now)
+    {
+        if (q.TotalRuns == 0 && !q.InUse) return "no runs yet";
+        return $"{LocalStatus(q).ToLowerInvariant()}, {q.RunsToday} today";
     }
 }
