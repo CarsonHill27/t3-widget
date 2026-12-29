@@ -27,8 +27,9 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 - Only one widget runs at a time. A second one exits silently, so quit the running one first.
 - `app\` is ignored by Git, and `app\T3Widget.exe` may be the copy someone uses every day. Publish test builds somewhere else.
 - Build scratch goes to `%LOCALAPPDATA%\T3Widget\build` (see `Directory.Build.props`), because this folder may be synced by OneDrive.
-- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`.
+- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`. When `T3CODE_HOME` is set without `QWEN_HOME`, Qwen token logs are read from `<T3CODE_HOME>\.qwen\usage` instead of `%USERPROFILE%\.qwen\usage`.
 - `T3CODE_HOME` doesn't move the widget's own settings. Those are always in `%LOCALAPPDATA%\T3Widget\settings.json`, so back that file up before testing anything that changes them.
+- Launching with `Start-Process` from a non-interactive or agent shell can exit the widget when the shell closes. Launch through Explorer instead to keep it running on the desktop: `Start-Process explorer.exe -ArgumentList '"<path-to-T3Widget.exe>"'`.
 
 ## Where things are
 
@@ -36,8 +37,8 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 | --- | --- |
 | `App.cs` | Start-up, the refresh loop and the update flow |
 | `T3Data.cs` | Reads T3 Code's files, works out thread status, pace and local Qwen's state, and formats times |
-| `WidgetWindow.cs` | The widget's layout, menu, dragging, and staying on the desktop |
-| `TrayIcon.cs` | The dog by the clock: image, dot, hover text and clicks |
+| `WidgetWindow.cs` | The widget's layout, menu, dragging, the local Qwen section, and staying on the desktop |
+| `TrayIcon.cs` | The dog by the clock: image, dot, hover text and clicks, including local Qwen's state |
 | `Dog.cs` | Pixel art and animation for the four breeds |
 | `Visuals.cs` | Gauges, working dots and confetti |
 | `Theme.cs` | Colours for each theme, and which dog goes with it |
@@ -69,4 +70,5 @@ There are no automated tests in the repo yet, so check by hand and say what you 
 - Menu changes: right-click the widget and the taskbar icon with a real mouse. Each menu must stay open, and close when you click elsewhere. Simulated clicks can pass when real ones fail, because they don't make the widget active.
 - Window changes: with another window covering the widget, try left-clicking the taskbar icon and turning **Keep on top of other windows** on and off.
 - CPU use stays at a few percent of one core.
+- If you changed how the widget looks, refresh `docs/screenshot.png` with made-up data.
 - `README.md`, `CHANGELOG.md` and these docs still match the code.

@@ -1,6 +1,6 @@
 # How it works
 
-T3 Widget has no server and no account. Every two seconds it reads a few files T3 Code keeps on your PC, and it redraws if something changed.
+T3 Widget has no server and no account. Every two seconds it reads a few files T3 Code keeps on your PC, and it redraws if something changed. These notes cover the current `Unreleased` changes after 1.4.1.
 
 T3 Code doesn't document these files, so all of this comes from looking at version 0.1.18. If an update breaks the widget, start here.
 
@@ -57,9 +57,28 @@ The widget also shows the state of local Qwen Code, if you use it. It's worked o
   - Run counts come from `orchestration_v2_projection_runs`, skipping `rolled_back` runs and counting subagent runs too. A run counts as Qwen when its provider instance or selected model contains "qwen". Active runs are `running`, `waiting`, `preparing`, `starting` or `queued` on a thread that isn't deleted. "Today" and "failed today" use the local calendar day of `requested_at`.
   - Background tasks and context usage come from `orchestration_v2_projection_provider_threads`: a thread has a background task when its `pendingBackgroundTasks` list isn't empty and no run of it is active, and context usage comes from the newest active Qwen provider thread, falling back to the newest one with both values set.
   - "Needs you" counts pending requests in `orchestration_v2_projection_runtime_requests` on non-deleted threads whose latest non-rolled-back run is Qwen.
-- **Server readiness.** The widget checks for a local `strata` process when Qwen is configured or has run. When nothing needs you and nothing is running, it shows "Ready" if the process exists and "Idle" if it doesn't.
+- **Server readiness.** The widget checks for a local `strata` process when Qwen is configured, has run or has token logs.
+- **Token burn,** from `%USERPROFILE%\.qwen\usage\token-usage-*.jsonl` (or `QWEN_HOME`; when `T3CODE_HOME` is set without `QWEN_HOME`, it looks in `<T3CODE_HOME>\.qwen` so test data stays isolated). Files are opened read-only with `FileShare.ReadWrite | FileShare.Delete` and cached per `(LastWriteTimeUtc, Length)` as daily buckets (`localDate`, falling back to `timestamp`). Blank or half-written trailing lines are skipped, and `totalTokens` falls back to `inputTokens + outputTokens`.
 
-The database is opened once per refresh — read-only, with pooling off — and shared with the thread reads above. The whole section is hidden when Qwen isn't configured and has no recorded runs, so users without it see no change.
+The state label is the first match of: `1 needs you` or `N need you` (pending requests), `N running` (active runs), `N background` (background tasks), `Ready` (the `strata` process exists), or `Idle`.
+
+The context gauge only appears while Qwen is in use — active runs, background tasks or needs you — and turns red (`Theme.Bad`) at 90% or more. When Qwen needs you, the section's status text uses the warning colour; the solid amber block stays reserved for thread rows. The runs line shows today's, total and failed-today counts, and the last-run time reads "Active now" while runs are active, or the time since the last run. When token logs have entries, a burn line underneath shows today's and all-time totals (`k`, `M` and `B`), with a hover tooltip listing input, cached, output, thinking, call counts and API time today.
+
+The taskbar icon and the dog react to Qwen too: `LocalQwen.NeedsYou` sets the badge amber, active runs and background tasks set it blue, and `LocalQwen.InUse` keeps the dog awake. The dog's mood follows the same rules as threads: needs you means barking, a run means typing. The tray tooltip and quick-info menu add a Qwen line such as "2 running, 12 today, 15.8M tok", or "no runs yet" before the first run (Windows drops whole tooltip lines that would exceed 127 characters).
+
+The database is opened once per refresh — read-only, with pooling off — and shared with the thread reads above. The whole section is hidden when Qwen isn't configured, has no recorded runs and has no token logs, so users without it see no change.
+
+## Headline
+
+The headline takes the first match in this list:
+
+1. **T3 Code is closed**, when T3 Code's process isn't running.
+2. **1 agent needs you** / **N agents need you** — threads with pending requests.
+3. **Qwen needs you** / **N Qwen need you** — local Qwen's pending requests.
+4. **1 agent working** / **N agents working** — working and background threads.
+5. **Qwen running** / **N Qwen running** — local Qwen's active runs.
+6. **1 thread failed** / **N threads failed**, then **1 thread finished** / **N threads finished** — only threads you haven't seen since their last run.
+7. **All quiet**.
 
 ## Staying on the desktop
 

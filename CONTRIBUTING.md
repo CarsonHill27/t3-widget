@@ -28,9 +28,11 @@ You need Windows 11, T3 Code and the [.NET 10 SDK](https://dotnet.microsoft.com/
 4. Add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
 5. Open a pull request that says what changed and how you checked it. Add a screenshot if it looks different.
 
+If your change alters how the widget looks, refresh `docs/screenshot.png` with made-up thread and project data. When you check a change by hand, look at the local Qwen section too, or confirm it stays hidden when Qwen isn't set up and has no recorded runs.
+
 Please leave `<Version>` in `T3Widget.csproj` alone. Raising it sends an update to everyone, so that happens separately.
 
-[AGENTS.md](AGENTS.md) has a map of the code and the project's rules. [How it works](docs/how-it-works.md) covers the details. If you use a coding agent, it should pick up `AGENTS.md` or `CLAUDE.md` by itself.
+[AGENTS.md](AGENTS.md) has a map of the code and the project's rules, and explains how local Qwen (`Qwen Code`, registered as `acpRegistry_qwen_code`) acts as the project's coding agent. [How it works](docs/how-it-works.md) covers the details. If you use a coding agent, it should pick up `AGENTS.md` or `CLAUDE.md` by itself.
 
 ### Add a theme or a dog
 

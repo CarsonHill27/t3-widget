@@ -27,6 +27,23 @@ public record Limit(string Label, double UsedPercent, DateTimeOffset? ResetsAt, 
 public record ProviderUsage(string Name, DateTimeOffset? CheckedAt, IReadOnlyList<Limit> Limits);
 public record Agent(string Id, string Title, string Project, AgentState State, DateTimeOffset Since, bool Unseen);
 
+/// <summary>Tokens local Qwen Code burned, summed from its usage JSONL logs, for today and across all time.</summary>
+public record LocalTokenBurn(
+    long TodayTotal,
+    long TodayInput,
+    long TodayOutput,
+    long TodayCached,
+    long TodayThoughts,
+    int TodayRequests,
+    long AllTimeTotal,
+    long AllTimeInput,
+    long AllTimeOutput,
+    long AllTimeCached,
+    long AllTimeThoughts,
+    int AllTimeRequests,
+    long TodayDurationMs = 0,
+    long AllTimeDurationMs = 0);
+
 /// <summary>Local Qwen Code usage and run state, inferred from T3 Code's own cache and database files.</summary>
 public record LocalModelStatus(
     string Name,
@@ -41,7 +58,8 @@ public record LocalModelStatus(
     int FailedToday,
     long? ContextUsedTokens,
     long? ContextMaxTokens,
-    DateTimeOffset? LastRunAt)
+    DateTimeOffset? LastRunAt,
+    LocalTokenBurn? Tokens = null)
 {
     public bool InUse => ActiveRuns > 0 || BackgroundTasks > 0 || NeedsYou > 0;
 }
@@ -49,17 +67,46 @@ public record LocalModelStatus(
 public record Snapshot(IReadOnlyList<ProviderUsage> Usage, IReadOnlyList<Agent> Agents, bool T3Running, LocalModelStatus? LocalQwen = null);
 
 /// <summary>Reads T3 Code's local files. Never writes to them and never opens a network connection.</summary>
-public sealed class T3Data(string home)
+public sealed class T3Data
 {
+    private readonly string home;
+    private readonly string _qwenHome;
+
+    public T3Data(string home, string? qwenHome = null)
+    {
+        this.home = home;
+        _qwenHome = qwenHome is { Length: > 0 } custom ? custom
+            : Environment.GetEnvironmentVariable("QWEN_HOME") is { Length: > 0 } env ? env
+            // Synthetic test mode: keep tests away from the real user's token logs.
+            : Environment.GetEnvironmentVariable("T3CODE_HOME") is { Length: > 0 }
+                ? Path.Combine(home, ".qwen")
+                : DefaultQwenHome;
+    }
+
     public static string DefaultHome =>
         Environment.GetEnvironmentVariable("T3CODE_HOME") is { Length: > 0 } custom
             ? custom
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".t3");
 
+    public static string DefaultQwenHome =>
+        Environment.GetEnvironmentVariable("QWEN_HOME") is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".qwen");
+
     // Last good read per provider, for when T3 Code is halfway through rewriting a file.
     private readonly Dictionary<string, ProviderUsage> _lastUsage = [];
     private readonly Dictionary<string, DateTime> _readAt = [];
     private readonly Dictionary<string, QwenMeta> _lastQwenMeta = [];
+    // Parsed token-usage JSONL per file, kept until the file's timestamp or size changes.
+    private readonly Dictionary<string, TokenFile> _tokenFiles = [];
+
+    private sealed record TokenFile(DateTime WrittenUtc, long Length, Dictionary<string, TokenSums> Days);
+
+    private sealed class TokenSums
+    {
+        public long Total, Input, Output, Cached, Thoughts, DurationMs;
+        public int Requests;
+    }
 
     private sealed record QwenMeta(string Name, string? ModelName, bool Enabled);
 
@@ -161,9 +208,10 @@ public sealed class T3Data(string home)
     /// <summary>Opens T3 Code's database once and returns both the agent list and the local Qwen status.</summary>
     private (IReadOnlyList<Agent> Agents, LocalModelStatus? LocalQwen) ReadDatabase(DateTimeOffset now)
     {
+        var tokens = ReadQwenTokens(now);
         var path = Path.Combine(home, "userdata", "statev2.sqlite");
         if (!File.Exists(path))
-            return ([], BuildLocalQwen(0, 0, 0, 0, 0, 0, null, null, null));
+            return ([], BuildLocalQwen(0, 0, 0, 0, 0, 0, null, null, null, tokens));
 
         // Pooling off: hold no handle on T3 Code's database between reads.
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -171,7 +219,7 @@ public sealed class T3Data(string home)
         db.Open();
 
         var agents = ReadAgentsFromDb(db, now);
-        var localQwen = ReadLocalQwen(db, now);
+        var localQwen = ReadLocalQwen(db, now, tokens);
         return (agents, localQwen);
     }
 
@@ -243,7 +291,7 @@ public sealed class T3Data(string home)
         "lower(COALESCE(pt.provider_instance_id, json_extract(pt.payload_json, '$.providerInstanceId'), '')) LIKE '%qwen%'";
     private const string ActiveRunStatuses = "'running','waiting','preparing','starting','queued'";
 
-    private LocalModelStatus? ReadLocalQwen(SqliteConnection db, DateTimeOffset now)
+    private LocalModelStatus? ReadLocalQwen(SqliteConnection db, DateTimeOffset now, LocalTokenBurn? tokens)
     {
         var today = now.ToLocalTime().Date;
         var totalRuns = 0; var activeRuns = 0; var runsToday = 0; var failedToday = 0;
@@ -301,7 +349,7 @@ public sealed class T3Data(string home)
             """);
 
         var (contextUsed, contextMax) = ReadQwenContext(db);
-        return BuildLocalQwen(activeRuns, backgroundTasks, needsYou, totalRuns, runsToday, failedToday, contextUsed, contextMax, lastRunAt);
+        return BuildLocalQwen(activeRuns, backgroundTasks, needsYou, totalRuns, runsToday, failedToday, contextUsed, contextMax, lastRunAt, tokens);
     }
 
     private static int CountScalar(SqliteConnection db, string sql)
@@ -345,18 +393,125 @@ public sealed class T3Data(string home)
         return null;
     }
 
+    /// <summary>Tokens local Qwen Code burned, summed from its read-only usage JSONL logs. Null when there are none.</summary>
+    public LocalTokenBurn? ReadQwenTokens(DateTimeOffset now)
+    {
+        string[] files;
+        try
+        {
+            var dir = Path.Combine(_qwenHome, "usage");
+            if (!Directory.Exists(dir)) return null;
+            files = Directory.GetFiles(dir, "token-usage-*.jsonl");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+
+        var live = new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
+        foreach (var gone in _tokenFiles.Keys.Where(f => !live.Contains(f)).ToList())
+            _tokenFiles.Remove(gone);
+
+        var todayKey = now.ToLocalTime().ToString("yyyy-MM-dd");
+        var today = new TokenSums();
+        var allTime = new TokenSums();
+        foreach (var file in files)
+        {
+            if (LoadTokenFile(file) is not { } days) continue;
+            foreach (var (day, sums) in days)
+            {
+                allTime.Total += sums.Total; allTime.Input += sums.Input; allTime.Output += sums.Output;
+                allTime.Cached += sums.Cached; allTime.Thoughts += sums.Thoughts;
+                allTime.DurationMs += sums.DurationMs; allTime.Requests += sums.Requests;
+                if (day == todayKey)
+                {
+                    today.Total += sums.Total; today.Input += sums.Input; today.Output += sums.Output;
+                    today.Cached += sums.Cached; today.Thoughts += sums.Thoughts;
+                    today.DurationMs += sums.DurationMs; today.Requests += sums.Requests;
+                }
+            }
+        }
+
+        if (allTime.Requests == 0 && allTime.Total == 0) return null;
+        return new LocalTokenBurn(today.Total, today.Input, today.Output, today.Cached, today.Thoughts, today.Requests,
+            allTime.Total, allTime.Input, allTime.Output, allTime.Cached, allTime.Thoughts, allTime.Requests,
+            today.DurationMs, allTime.DurationMs);
+    }
+
+    /// <summary>Parses one token-usage JSONL into per-day sums, re-reading only when the file's timestamp or size changed.</summary>
+    private Dictionary<string, TokenSums>? LoadTokenFile(string file)
+    {
+        DateTime writtenUtc; long length;
+        try
+        {
+            var info = new FileInfo(file);
+            writtenUtc = info.LastWriteTimeUtc;
+            length = info.Length;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return _tokenFiles.TryGetValue(file, out var kept) ? kept.Days : null;
+        }
+
+        if (_tokenFiles.TryGetValue(file, out var entry) && entry.WrittenUtc == writtenUtc && entry.Length == length)
+            return entry.Days;
+
+        var days = new Dictionary<string, TokenSums>();
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (line.Trim().Length == 0) continue;
+                JsonElement obj;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    obj = doc.RootElement.Clone();
+                }
+                catch (JsonException) { continue; } // A half-written line being appended never breaks the read.
+                if (obj.ValueKind != JsonValueKind.Object) continue;
+
+                var input = Num(obj, "inputTokens");
+                var output = Num(obj, "outputTokens");
+                var total = obj.TryGetProperty("totalTokens", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt64(out var given) ? given : input + output;
+                var day = Text(obj, "localDate") ?? ParseDate(Text(obj, "timestamp"))?.ToLocalTime().ToString("yyyy-MM-dd");
+                if (day is null) continue;
+                if (!days.TryGetValue(day, out var sums)) days[day] = sums = new TokenSums();
+                sums.Total += total;
+                sums.Input += input;
+                sums.Output += output;
+                sums.Cached += Num(obj, "cachedTokens");
+                sums.Thoughts += Num(obj, "thoughtsTokens");
+                sums.DurationMs += Num(obj, "apiDurationMs");
+                sums.Requests++;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Locked or being rewritten: keep the last good buckets for this file.
+            return _tokenFiles.TryGetValue(file, out var kept) ? kept.Days : null;
+        }
+
+        _tokenFiles[file] = new TokenFile(writtenUtc, length, days);
+        return days;
+    }
+
+    private static long Num(JsonElement e, string key) =>
+        e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+
     /// <summary>Builds the local Qwen status, or null when Qwen is absent and has never run, so users without it see no change.</summary>
     private LocalModelStatus? BuildLocalQwen(int activeRuns, int backgroundTasks, int needsYou,
-        int totalRuns, int runsToday, int failedToday, long? contextUsed, long? contextMax, DateTimeOffset? lastRunAt)
+        int totalRuns, int runsToday, int failedToday, long? contextUsed, long? contextMax, DateTimeOffset? lastRunAt,
+        LocalTokenBurn? tokens)
     {
         var meta = CurrentQwenMeta();
         var configured = meta is { Enabled: true };
-        if (!configured && totalRuns == 0 && activeRuns == 0 && backgroundTasks == 0 && needsYou == 0) return null;
+        if (!configured && totalRuns == 0 && activeRuns == 0 && backgroundTasks == 0 && needsYou == 0 && tokens is null) return null;
 
         return new LocalModelStatus(
             meta?.Name ?? "Qwen", meta?.ModelName, configured, IsStrataRunning(),
             activeRuns, backgroundTasks, needsYou, runsToday, totalRuns, failedToday,
-            contextUsed, contextMax, lastRunAt);
+            contextUsed, contextMax, lastRunAt, tokens);
     }
 
     private static bool IsStrataRunning()
@@ -476,9 +631,19 @@ public static class Format
         };
     }
 
-    /// <summary>A token count in plain words, such as "950", "12.8k" or "131k".</summary>
-    public static string Tokens(long count) =>
-        count < 1000 ? count.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{count / 1000.0:0.#}k";
+    /// <summary>A token count in plain words, such as "950", "12.8k", "3.45M", "250M" or "1.25B".</summary>
+    public static string Tokens(long count)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        return count switch
+        {
+            < 1_000 => count.ToString(ci),
+            < 1_000_000 => (count / 1000.0).ToString("0.#", ci) + "k",
+            < 10_000_000 => (count / 1_000_000.0).ToString("0.##", ci) + "M",
+            < 1_000_000_000 => (count / 1_000_000.0).ToString("0.#", ci) + "M",
+            _ => (count / 1_000_000_000.0).ToString("0.##", ci) + "B",
+        };
+    }
 
     /// <summary>Local Qwen's current state in a few words.</summary>
     public static string LocalStatus(LocalModelStatus q) =>
@@ -495,10 +660,13 @@ public static class Format
         return q.FailedToday > 0 ? $"{runs}, {q.FailedToday} failed" : runs;
     }
 
-    /// <summary>A compact one-liner for the tray tooltip, such as "1 running, 8 today".</summary>
+    /// <summary>A compact one-liner for the tray tooltip, such as "1 running, 8 today" or "ready, 12 today, 15.8M tok".</summary>
     public static string LocalSummary(LocalModelStatus q, DateTimeOffset now)
     {
-        if (q.TotalRuns == 0 && !q.InUse) return "no runs yet";
-        return $"{LocalStatus(q).ToLowerInvariant()}, {q.RunsToday} today";
+        if (q.TotalRuns == 0 && !q.InUse && q.Tokens is null) return "no runs yet";
+        var burn = q.Tokens is { TodayTotal: > 0 } t ? $", {Format.Tokens(t.TodayTotal)} tok" : "";
+        return q.TotalRuns == 0 && !q.InUse
+            ? $"{LocalStatus(q).ToLowerInvariant()}{burn}"
+            : $"{LocalStatus(q).ToLowerInvariant()}, {q.RunsToday} today{burn}";
     }
 }

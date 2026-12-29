@@ -4,6 +4,8 @@
 
 - Added local Qwen status in the widget, taskbar tooltip and quick-info menu: active, idle and ready states, running counts, today, total and failed run counts (including subagents), a context gauge while it works, and the last run time.
 - Designated local Qwen (`Qwen Code`) as the project's coding agent in `AGENTS.md`, and updated the docs.
+- Added local Qwen token burn tracking from Qwen Code's `usage\token-usage-*.jsonl` logs: today and all-time totals (`k`/`M`/`B`), a hover breakdown tooltip (input, cached, output, thinking, calls and API time), and today's burn in the Qwen summary line.
+- Refreshed `docs/screenshot.png` to show the local Qwen section and token burn line, and updated `README.md`, `CONTRIBUTING.md`, `AGENTS.md` and `docs/how-it-works.md` to match the code.
 
 ## 1.4.1 (2026-12-27)
 

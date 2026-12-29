@@ -308,6 +308,24 @@ public sealed class WidgetWindow : Window
         stats.Margin = new Thickness(0, 3, 0, 0);
         _usage.Children.Add(stats);
 
+        if (qwen.Tokens is { AllTimeTotal: > 0 } t)
+        {
+            var burn = Columns(
+                Label(t.TodayTotal > 0 ? $"{Format.Tokens(t.TodayTotal)} burned today" : "0 burned today", _theme.Soft, 12),
+                Label($"{Format.Tokens(t.AllTimeTotal)} all time", _theme.Soft, 12));
+            burn.Margin = new Thickness(0, 2, 0, 0);
+            var tip = new List<string>
+            {
+                $"Today: {Format.Tokens(t.TodayTotal)} tokens ({t.TodayRequests} calls)",
+                $"Input {Format.Tokens(t.TodayInput)} ({Format.Tokens(t.TodayCached)} cached), output {Format.Tokens(t.TodayOutput)} ({Format.Tokens(t.TodayThoughts)} thinking)",
+            };
+            if (t.TodayDurationMs > 0)
+                tip.Add($"API time today: {Format.Span(TimeSpan.FromMilliseconds(t.TodayDurationMs))}");
+            tip.Add($"All time: {Format.Tokens(t.AllTimeTotal)} tokens ({t.AllTimeRequests} calls)");
+            burn.ToolTip = string.Join("\n", tip);
+            _usage.Children.Add(burn);
+        }
+
         _usage.Children.Add(new Border { Height = 12 });
     }
 
