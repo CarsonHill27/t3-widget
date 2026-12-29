@@ -4,7 +4,8 @@ using System.Text.Json;
 namespace T3Widget;
 
 public sealed record Settings(double? Left = null, double? Top = null, bool OnTop = false,
-    bool AutoUpdate = true, string? SkipVersion = null, string Theme = "Midnight", bool ShowDog = true, bool TrayIcon = true)
+    bool AutoUpdate = true, string? SkipVersion = null, string Theme = "Midnight", bool ShowDog = true, bool TrayIcon = true,
+    double? UsageLeft = null, double? UsageTop = null)
 {
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T3Widget", "settings.json");

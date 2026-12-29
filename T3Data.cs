@@ -496,7 +496,7 @@ public sealed class T3Data
         return days;
     }
 
-    private static long Num(JsonElement e, string key) =>
+    internal static long Num(JsonElement e, string key) =>
         e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
 
     /// <summary>Builds the local Qwen status, or null when Qwen is absent and has never run, so users without it see no change.</summary>
@@ -569,7 +569,7 @@ public sealed class T3Data
         catch { return false; }
     }
 
-    private static string ReadShared(string path)
+    internal static string ReadShared(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(stream);
@@ -578,10 +578,10 @@ public sealed class T3Data
 
     private static string? Lineage(JsonElement payload, string key) =>
         payload.TryGetProperty("lineage", out var l) && l.ValueKind == JsonValueKind.Object ? Text(l, key) : null;
-    private static string? Text(JsonElement e, string key) =>
+    internal static string? Text(JsonElement e, string key) =>
         e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     private static DateTimeOffset? Date(JsonElement e, string key) => ParseDate(Text(e, key));
-    private static DateTimeOffset? ParseDate(string? s) =>
+    internal static DateTimeOffset? ParseDate(string? s) =>
         DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
 }

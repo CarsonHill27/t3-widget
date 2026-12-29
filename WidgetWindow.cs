@@ -38,6 +38,7 @@ public sealed class WidgetWindow : Window
     private DateTime _happyUntil, _treatUntil;
     private string _drawn = "";
     private IntPtr _handle;
+    private UsageWindow? _usageWindow;
 
     public bool IsAlive => IsWindow(_handle);
 
@@ -69,7 +70,12 @@ public sealed class WidgetWindow : Window
         Grid.SetColumn(words, 1);
         header.Children.Add(_dogBox);
         header.Children.Add(words);
-        foreach (var part in new UIElement[] { header, _ledge, _usage, _divider, _agents }) _body.Children.Add(part);
+        var usageBox = new Border
+        {
+            Child = _usage, Tag = "usage", Cursor = Cursors.Hand,
+            ToolTip = "Click for token usage details", CornerRadius = new CornerRadius(8),
+        };
+        foreach (var part in new UIElement[] { header, _ledge, usageBox, _divider, _agents }) _body.Children.Add(part);
         var root = new Grid();
         root.Children.Add(_body);
         root.Children.Add(_confetti);
@@ -96,6 +102,7 @@ public sealed class WidgetWindow : Window
         Foreground = _headline.Foreground = Paint(theme.Ink);
         _subline.Foreground = Paint(theme.Soft);
         _ledge.Background = _divider.Background = Paint(theme.Track);
+        _usageWindow?.ApplyTheme(theme);
         _drawn = "";
         if (_last is { } last) Render(last);
     }
@@ -410,16 +417,24 @@ public sealed class WidgetWindow : Window
     private void DragOrOpen(object sender, MouseButtonEventArgs e)
     {
         var (left, top) = (Left, Top);
-        var (onRow, onDog) = (false, false);
+        var (onRow, onDog, onUsage) = (false, false, false);
         for (var at = e.OriginalSource as DependencyObject; at is not null and not Window; at = VisualTreeHelper.GetParent(at))
         {
             onRow |= at is Border { Tag: "open" };
             onDog |= at is Border { Tag: "dog" };
+            onUsage |= at is Border { Tag: "usage" };
         }
         if (Mouse.LeftButton == MouseButtonState.Pressed) DragMove(); // returns when the button is released
         if (Left != left || Top != top) Settings.Save(Settings.Current with { Left = Left, Top = Top });
         else if (onDog) Pet();
         else if (onRow) OpenT3();
+        else if (onUsage) OpenUsage();
+    }
+
+    private void OpenUsage()
+    {
+        _usageWindow ??= new UsageWindow(_theme);
+        _usageWindow.Open();
     }
 
     /// <summary>Brings the widget in front of other windows for a few seconds, or longer while the mouse is on it.</summary>
@@ -499,6 +514,7 @@ public sealed class WidgetWindow : Window
         menu.FontSize = FontSize;
         if (quickInfo && _last is { } last) AddQuickInfo(menu, last);
         menu.Items.Add(Item("Open T3 Code", OpenT3));
+        menu.Items.Add(Item("Token usage…", OpenUsage));
         menu.Items.Add(new Separator());
         var themes = new MenuItem { Header = "Theme" };
         foreach (var theme in Theme.All)

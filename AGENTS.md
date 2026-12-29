@@ -2,7 +2,7 @@
 
 Instructions for coding agents. People are welcome to read it too, but [CONTRIBUTING.md](CONTRIBUTING.md) is the shorter start.
 
-T3 Widget is a Windows desktop widget (C#, WPF, .NET 10) that shows T3 Code's usage limits and thread status. It reads T3 Code's local files. [docs/how-it-works.md](docs/how-it-works.md) explains those files, the status rules, the updater and how the window behaves. Read it before changing `T3Data.cs`, `Updater.cs`, or the menu and desktop code in `WidgetWindow.cs`.
+T3 Widget is a Windows desktop widget (C#, WPF, .NET 10) that shows T3 Code's usage limits and thread status. It reads T3 Code's local files. [docs/how-it-works.md](docs/how-it-works.md) explains those files, the status rules, the updater and how the window behaves. Read it before changing `T3Data.cs`, `TokenData.cs`, `Updater.cs`, or the menu and desktop code in `WidgetWindow.cs`.
 
 ## Coding agent
 
@@ -27,7 +27,7 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 - Only one widget runs at a time. A second one exits silently, so quit the running one first.
 - `app\` is ignored by Git, and `app\T3Widget.exe` may be the copy someone uses every day. Publish test builds somewhere else.
 - Build scratch goes to `%LOCALAPPDATA%\T3Widget\build` (see `Directory.Build.props`), because this folder may be synced by OneDrive.
-- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`. When `T3CODE_HOME` is set without `QWEN_HOME`, Qwen token logs are read from `<T3CODE_HOME>\.qwen\usage` instead of `%USERPROFILE%\.qwen\usage`.
+- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`. When `T3CODE_HOME` is set without `QWEN_HOME`, Qwen token logs are read from `<T3CODE_HOME>\.qwen\usage` instead of `%USERPROFILE%\.qwen\usage`, and the usage pop-out's Claude and Codex logs from `<T3CODE_HOME>\.claude` and `<T3CODE_HOME>\.codex`.
 - `T3CODE_HOME` doesn't move the widget's own settings. Those are always in `%LOCALAPPDATA%\T3Widget\settings.json`, so back that file up before testing anything that changes them.
 - Launching with `Start-Process` from a non-interactive or agent shell can exit the widget when the shell closes. Launch through Explorer instead to keep it running on the desktop: `Start-Process explorer.exe -ArgumentList '"<path-to-T3Widget.exe>"'`.
 
@@ -37,7 +37,9 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 | --- | --- |
 | `App.cs` | Start-up, the refresh loop and the update flow |
 | `T3Data.cs` | Reads T3 Code's files, works out thread status, pace and local Qwen's state, and formats times |
+| `TokenData.cs` | Reads Claude Code's, Codex's and Qwen Code's session logs, and totals tokens per thread and day |
 | `WidgetWindow.cs` | The widget's layout, menu, dragging, the local Qwen section, and staying on the desktop |
+| `UsageWindow.cs` | The token usage pop-out: totals, a 14-day trend, and provider and per-agent breakdowns |
 | `TrayIcon.cs` | The dog by the clock: image, dot, hover text and clicks, including local Qwen's state |
 | `Dog.cs` | Pixel art and animation for the four breeds |
 | `Visuals.cs` | Gauges, working dots and confetti |
@@ -66,6 +68,7 @@ There are no automated tests in the repo yet, so check by hand and say what you 
 - You ran it and looked at it, in every theme if you changed how something looks.
 - Status changes: try made-up data covering needs you, working, background task, finished, failed, stopped, settled, snoozed and subagent threads.
 - Local Qwen changes: try made-up data covering active, idle, needs you, runs today and total, context usage and the local `strata` server, and confirm the section stays hidden when Qwen is absent and has no runs.
+- Usage window changes: open it from the usage section and the menu, look at it in every theme, drag it and reopen to check the position sticks, and close it with Escape and ×.
 - Updater changes: try a good update, a wrong checksum, and a new version that fails to start.
 - Menu changes: right-click the widget and the taskbar icon with a real mouse. Each menu must stay open, and close when you click elsewhere. Simulated clicks can pass when real ones fail, because they don't make the widget active.
 - Window changes: with another window covering the widget, try left-clicking the taskbar icon and turning **Keep on top of other windows** on and off.

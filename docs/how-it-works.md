@@ -68,6 +68,20 @@ The taskbar icon and the dog react to Qwen too: `LocalQwen.NeedsYou` sets the ba
 
 The database is opened once per refresh — read-only, with pooling off — and shared with the thread reads above. The whole section is hidden when Qwen isn't configured, has no recorded runs and has no token logs, so users without it see no change.
 
+## Token usage
+
+The token usage pop-out — click the usage section, or **Token usage…** in the menu — reads the agents' own session logs and matches them to threads. It only scans while the window is open, every 10 seconds and on demand, and re-reads a file only when its timestamp or size changes. Files are opened read-only with `FileShare.ReadWrite | FileShare.Delete`; a locked or half-written file keeps its last good totals, and a line that fails to parse is skipped.
+
+Threads map to sessions through `nativeThreadRef.nativeId` in `orchestration_v2_projection_provider_threads.payload_json`. Claude and Codex keep one log per session, so a file counts for at most one thread. Qwen's usage files hold many sessions, told apart by `sessionId`; sessions that map to no thread still count towards Qwen's total.
+
+| Provider | Logs | What counts |
+| --- | --- | --- |
+| Claude Code | `%USERPROFILE%\.claude\projects\**\*.jsonl` | `assistant` lines' `message.usage`: `input_tokens` is fresh input, cache writes and reads are separate fields, and thinking is part of `output_tokens` |
+| Codex | `%USERPROFILE%\.codex\sessions\rollout-*.jsonl` | `token_count` events' `last_token_usage`: cached input sits inside `input_tokens`, so fresh input subtracts `cached_input_tokens`, and reasoning is part of output |
+| Qwen Code | `%USERPROFILE%\.qwen\usage\token-usage-*.jsonl` | Cached tokens sit inside `inputTokens` and thinking inside `outputTokens`; `apiDurationMs` adds API time |
+
+The home folders follow the widget's usual rules: `T3CODE_HOME` moves test data to `<T3CODE_HOME>\.claude` and `<T3CODE_HOME>\.codex`, a cache entry's group key (`claude:home:…` or `codex:home:…`) wins over the profile folder, and `CODEX_HOME` is honoured for Codex. Days come from each line's `timestamp` in local time, with Qwen preferring its own `localDate`.
+
 ## Headline
 
 The headline takes the first match in this list:
