@@ -1,7 +1,7 @@
 name: Release
 
 # Publishes a release when <Version> in T3Widget.csproj is one that hasn't been released yet.
-# Pushes that leave the version alone only check that the project builds.
+# Pushes that leave the version alone only check that the project builds and its tests pass.
 on:
   push:
     branches: [main]
@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+      - name: Test
+        run: dotnet test tests/T3Widget.Tests/T3Widget.Tests.csproj -c Release
       - name: Build
         run: dotnet publish T3Widget.csproj -c Release -o app
       - name: Release if the version is new
