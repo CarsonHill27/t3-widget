@@ -227,11 +227,14 @@ public sealed class WidgetWindow : Window
     {
         _usage.Children.Add(Label(provider.Name, _theme.Ink, 15, weight: FontWeights.SemiBold));
         var limits = provider.ShownLimits(now);
+        var holding = provider.SpentLimit(now);
         for (var i = 0; i < limits.Count; i++)
         {
             var limit = limits[i];
             var isReset = limit.ResetsAt <= now;
-            var used = isReset ? 0 : Math.Clamp(limit.UsedPercent, 0, 100);
+            // A rolled-over window reads as 0% only while nothing caps this provider; while a
+            // window is used up, every gauge shows as reached, reset or not.
+            var used = isReset && holding is null ? 0 : Math.Clamp(limit.UsedPercent, 0, 100);
             var danger = used >= 90;
             var elapsed = isReset ? null : limit.Elapsed(now);
             var runsOut = isReset ? null : limit.RunsOut(provider.CheckedAt ?? now);
@@ -247,7 +250,7 @@ public sealed class WidgetWindow : Window
                 ToolTip = elapsed is null ? null : $"The small mark shows how much of this limit's time has passed ({elapsed:P0}).\nIf the blocks are past it, you're using it faster than an even pace.",
             };
             // ShownLimits raised this gauge because another window is used up; name that window and when tokens come back.
-            if (used >= 100 && provider.Limits[i].UsedPercent < 100 && provider.SpentLimit(now) is { } holding)
+            if (used >= 100 && provider.Limits[i].UsedPercent < 100 && holding is not null)
             {
                 var extra = holding.ResetsAt is { } back
                     ? $"The {holding.Label.ToLowerInvariant()} window is used up until {Format.Clock(back, now)}, so this shows as reached too."
