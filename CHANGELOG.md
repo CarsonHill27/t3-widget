@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When one of a provider's usage windows is used up, every gauge for that provider now shows **Limit reached** until the last used-up window resets, so a capped weekly limit can't read as spare session usage. Hovering a raised gauge says which window is holding things up and when tokens come back.
+
 ## 1.6.1 (2026-12-29)
 
 - The widget draws a thin separator line between the providers' usage limits and the local Qwen Code section, so the two blocks don't run together.

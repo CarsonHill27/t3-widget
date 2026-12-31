@@ -226,8 +226,10 @@ public sealed class WidgetWindow : Window
     private void AddProvider(ProviderUsage provider, DateTimeOffset now)
     {
         _usage.Children.Add(Label(provider.Name, _theme.Ink, 15, weight: FontWeights.SemiBold));
-        foreach (var limit in provider.Limits)
+        var limits = provider.ShownLimits(now);
+        for (var i = 0; i < limits.Count; i++)
         {
+            var limit = limits[i];
             var isReset = limit.ResetsAt <= now;
             var used = isReset ? 0 : Math.Clamp(limit.UsedPercent, 0, 100);
             var danger = used >= 90;
@@ -237,13 +239,21 @@ public sealed class WidgetWindow : Window
             var top = Columns(
                 Label(limit.Label, _theme.Soft),
                 Label(used >= 100 ? "Limit reached" : $"{used:0}% used", danger ? _theme.Bad : _theme.Ink));
-            top.Margin = new Thickness(0, limit == provider.Limits[0] ? 4 : 9, 0, 5);
+            top.Margin = new Thickness(0, i == 0 ? 4 : 9, 0, 5);
             _usage.Children.Add(top);
 
             var gauge = new Gauge(_theme, danger, elapsed)
             {
                 ToolTip = elapsed is null ? null : $"The small mark shows how much of this limit's time has passed ({elapsed:P0}).\nIf the blocks are past it, you're using it faster than an even pace.",
             };
+            // ShownLimits raised this gauge because another window is used up; name that window and when tokens come back.
+            if (used >= 100 && provider.Limits[i].UsedPercent < 100 && provider.SpentLimit(now) is { } holding)
+            {
+                var extra = holding.ResetsAt is { } back
+                    ? $"The {holding.Label.ToLowerInvariant()} window is used up until {Format.Clock(back, now)}, so this shows as reached too."
+                    : $"The {holding.Label.ToLowerInvariant()} window is used up, so this shows as reached too.";
+                gauge.ToolTip = gauge.ToolTip is null ? extra : $"{gauge.ToolTip}\n{extra}";
+            }
             var id = provider.Name + limit.Label;
             gauge.Fill(_shown.GetValueOrDefault(id), used, Animate);
             _shown[id] = used;

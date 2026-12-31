@@ -19,6 +19,8 @@ Each `caches\*.json` file describes one provider, such as Claude or Codex. The w
 
 Files without `usageLimits` are ignored. T3 Code decides when to refresh them, sometimes every ten minutes and sometimes over an hour apart. Once `resetsAt` has passed, the widget shows 0% until T3 Code checks again.
 
+When one of a provider's windows is used up, every other gauge for that provider shows **Limit reached** too, until the last used-up window resets — a capped weekly limit never reads as spare session usage. The raised gauges' tooltips name the window that's holding things up and when tokens come back. The subline still gives one "out until" time per provider, worked out from the used-up windows alone.
+
 **Pace.** "Out by" assumes you keep using the limit at your average rate since the window began. It only appears if you'd run out before the reset, at least 20% is used, and at least a tenth of the window has passed.
 
 ## Threads

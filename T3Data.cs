@@ -24,7 +24,26 @@ public record Limit(string Label, double UsedPercent, DateTimeOffset? ResetsAt, 
         return at < ResetsAt ? at : null;
     }
 }
-public record ProviderUsage(string Name, DateTimeOffset? CheckedAt, IReadOnlyList<Limit> Limits);
+public record ProviderUsage(string Name, DateTimeOffset? CheckedAt, IReadOnlyList<Limit> Limits)
+{
+    /// <summary>The used-up window that resets last — the one keeping the provider from being used. Null when none is spent.</summary>
+    public Limit? SpentLimit(DateTimeOffset now)
+    {
+        Limit? spent = null;
+        foreach (var limit in Limits)
+        {
+            if (limit.UsedPercent < 100) continue;
+            // Past its reset time: only T3 Code's next check can clear it, so it no longer holds the provider back.
+            if (limit.ResetsAt is { } at && at <= now) continue;
+            if (spent is null || limit.ResetsAt > spent.ResetsAt) spent = limit;
+        }
+        return spent;
+    }
+
+    /// <summary>Limits as drawn, never for totals: while any window is used up, every gauge shows as reached, so a capped weekly can't read as spare session usage.</summary>
+    public IReadOnlyList<Limit> ShownLimits(DateTimeOffset now) =>
+        SpentLimit(now) is null ? Limits : [.. Limits.Select(l => l with { UsedPercent = 100 })];
+}
 public record Agent(string Id, string Title, string Project, AgentState State, DateTimeOffset Since, bool Unseen);
 
 /// <summary>Tokens local Qwen Code burned, summed from its usage JSONL logs, for today and across all time.</summary>
