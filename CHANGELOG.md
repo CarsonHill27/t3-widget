@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.4 (2026-12-31)
 
 - Fixed the token usage pop-out not opening again after being closed with Alt+F4 or from the taskbar.
 - Fixed parts of the pop-out keeping the old colours after a theme change.
