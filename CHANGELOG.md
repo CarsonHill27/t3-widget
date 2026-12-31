@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.3 (2026-12-31)
+
+- Fixed a session gauge reading "0% used" right after its window rolled over while another window of the same provider was used up: while a used-up window holds the provider back, every gauge now stays at **Limit reached** until the last used-up window resets.
+
 ## 1.6.2 (2026-12-31)
 
 - When one of a provider's usage windows is used up, every gauge for that provider now shows **Limit reached** until the last used-up window resets, so a capped weekly limit can't read as spare session usage. Hovering a raised gauge says which window is holding things up and when tokens come back.
