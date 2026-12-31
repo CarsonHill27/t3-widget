@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using static T3Widget.Ui;
 
 namespace T3Widget;
 
@@ -36,19 +36,17 @@ internal static class TokenPalette
 public sealed class TokenBar : FrameworkElement
 {
     private TokenBucket _bucket;
-    private readonly Brush _track;
+    private Brush _track;
     private readonly double _height;
 
     public TokenBar(TokenBucket bucket, Theme theme, double height = 8)
     {
         _bucket = bucket;
         _height = height;
-        var brush = new SolidColorBrush(theme.Track);
-        brush.Freeze();
-        _track = brush;
+        _track = Paint(theme.Track);
     }
 
-    public void Set(TokenBucket bucket) { _bucket = bucket; InvalidateVisual(); }
+    public void Set(TokenBucket bucket, Theme theme) { (_bucket, _track) = (bucket, Paint(theme.Track)); InvalidateVisual(); }
 
     protected override Size MeasureOverride(Size available) => new(available.Width, _height);
 
@@ -66,9 +64,7 @@ public sealed class TokenBar : FrameworkElement
         {
             if (value <= 0) continue;
             var segW = value / (double)total * w;
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            dc.DrawRectangle(brush, null, new Rect(x, 0, segW, _height));
+            dc.DrawRectangle(Paint(color), null, new Rect(x, 0, segW, _height));
             x += segW;
         }
         dc.Pop();
@@ -81,47 +77,31 @@ public sealed class TrendChart : FrameworkElement
 {
     private const double ChartHeight = 44;
     private const double Gap = 3;
-    private readonly Theme _theme;
     private readonly int _span;
     private readonly Brush _bar, _today, _baseline;
-    private string _todayKey = "";
+    private DateTime _todayDate;
     private IReadOnlyDictionary<string, TokenBucket> _days = new Dictionary<string, TokenBucket>();
 
     public TrendChart(Theme theme, int span)
     {
-        _theme = theme;
         _span = span;
-        _bar = Frozen(theme.GaugeFrom);
-        _today = Frozen(theme.GaugeTo);
-        _baseline = Frozen(theme.Track);
+        _bar = Paint(theme.GaugeFrom);
+        _today = Paint(theme.GaugeTo);
+        _baseline = Paint(theme.Track);
         MouseLeave += (_, _) => ToolTip = null;
     }
 
-    public void Set(string todayKey, IReadOnlyDictionary<string, TokenBucket> days)
+    public void Set(DateTime today, IReadOnlyDictionary<string, TokenBucket> days)
     {
-        _todayKey = todayKey;
+        _todayDate = today;
         _days = days;
         InvalidateVisual();
     }
 
-    private static Brush Frozen(Color color) { var b = new SolidColorBrush(color); b.Freeze(); return b; }
-
     protected override Size MeasureOverride(Size available) => new(available.Width, ChartHeight);
 
-    private double Totals(double[] into, out double max)
-    {
-        Array.Clear(into);
-        max = 0;
-        if (!DateTime.TryParse(_todayKey, out var today)) return 0;
-        for (var i = 0; i < _span; i++)
-        {
-            var key = today.AddDays(-( _span - 1 - i)).ToString("yyyy-MM-dd");
-            var total = _days.TryGetValue(key, out var bucket) ? bucket.Total : 0;
-            into[i] = total;
-            if (total > max) max = total;
-        }
-        return max;
-    }
+    private long DayTotal(int index) => _days.TryGetValue(T3Data.DayKey(Day(index)), out var bucket) ? bucket.Total : 0;
+    private DateTime Day(int index) => _todayDate.AddDays(index - (_span - 1));
 
     private double BarWidth(double available) => Math.Max(2, (available - Gap * (_span - 1)) / _span);
 
@@ -129,8 +109,8 @@ public sealed class TrendChart : FrameworkElement
     {
         var w = ActualWidth;
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, ChartHeight)); // keeps the whole strip hoverable
-        var totals = new double[_span];
-        Totals(totals, out var max);
+        var totals = Enumerable.Range(0, _span).Select(DayTotal).ToArray();
+        var max = totals.Max();
         if (max <= 0 || w <= 0)
         {
             dc.DrawRectangle(_baseline, null, new Rect(0, ChartHeight - 1, w, 1));
@@ -139,7 +119,7 @@ public sealed class TrendChart : FrameworkElement
         var barW = BarWidth(w);
         for (var i = 0; i < _span; i++)
         {
-            var barH = totals[i] / max * (ChartHeight - 2);
+            var barH = totals[i] / (double)max * (ChartHeight - 2);
             if (barH <= 0) continue;
             var x = i * (barW + Gap);
             var r = Math.Min(2, barW / 2);
@@ -151,13 +131,10 @@ public sealed class TrendChart : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!DateTime.TryParse(_todayKey, out var today)) { ToolTip = null; return; }
         var barW = BarWidth(ActualWidth);
         var i = (int)Math.Floor(e.GetPosition(this).X / (barW + Gap));
         if (i < 0 || i >= _span) { ToolTip = null; return; }
-        var day = today.AddDays(-(_span - 1 - i));
-        var total = _days.TryGetValue(day.ToString("yyyy-MM-dd"), out var bucket) ? bucket.Total : 0;
-        ToolTip = $"{day:MMM d} · {Format.Tokens(total)} tokens";
+        ToolTip = $"{Day(i):MMM d} · {Format.Tokens(DayTotal(i))} tokens";
     }
 }
 
@@ -181,7 +158,6 @@ public sealed class UsageWindow : Window
     private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromSeconds(10) };
     private Theme _theme;
     private bool _open, _scanning;
-    private int _gen;
     // Renders are numbered as they're queued. The dispatcher draws by priority, not queue order,
     // so an older partial report can overtake a newer one; only the newest is ever drawn.
     private int _renderSeq, _appliedSeq;
@@ -202,15 +178,16 @@ public sealed class UsageWindow : Window
         FontSize = 13;
         UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        Background = Paint(theme.Surface);
+        SetColours(theme);
+        SetResourceReference(BackgroundProperty, "Surface");
 
-        _title = Label("Token usage", theme.Ink, 16, weight: FontWeights.SemiBold);
-        _status = Label("", theme.Soft, 11, top: 1);
+        _title = Fixed("Token usage", "Ink", 16, FontWeights.SemiBold);
+        _status = Fixed("", "Soft", 11, top: 1);
         _totalBar = new TokenBar(new TokenBucket(), theme, 10);
-        _grandTotal = Label("0", theme.Ink, 21, weight: FontWeights.SemiBold);
+        _grandTotal = Fixed("0", "Ink", 21, FontWeights.SemiBold);
         _grandTotal.HorizontalAlignment = HorizontalAlignment.Right;
         _trendHost = new Border();
-        _agentCount = Label("", theme.Soft, 11);
+        _agentCount = Fixed("", "Soft", 11);
         _agentCount.HorizontalAlignment = HorizontalAlignment.Right;
         _agentScroll = new ScrollViewer
         {
@@ -222,7 +199,7 @@ public sealed class UsageWindow : Window
 
         BuildLayout();
         _refresh.Tick += (_, _) => Scan();
-        SourceInitialized += (_, _) => RoundCorners();
+        SourceInitialized += (_, _) => RoundCorners(new WindowInteropHelper(this).Handle);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Dismiss(); };
         Closed += (_, _) => { _open = false; _refresh.Stop(); };
     }
@@ -252,7 +229,7 @@ public sealed class UsageWindow : Window
         var totalRow = new Grid();
         totalRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         totalRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var allLabel = Label("All providers", _theme.Soft, 12);
+        var allLabel = Fixed("All providers", "Soft", 12);
         Grid.SetColumn(allLabel, 0);
         totalRow.Children.Add(allLabel);
         totalRow.Children.Add(_grandTotal);
@@ -265,12 +242,12 @@ public sealed class UsageWindow : Window
         cardStack.Children.Add(_legend);
         var card = new Border
         {
-            Background = Paint(_theme.Raised),
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(12, 10, 12, 11),
             Margin = new Thickness(0, 8, 0, 0),
             Child = cardStack,
         };
+        card.SetResourceReference(Border.BackgroundProperty, "Raised");
         _root.Children.Add(card);
 
         _root.Children.Add(Section("Last 14 days", top: 15));
@@ -295,26 +272,34 @@ public sealed class UsageWindow : Window
         Content = _root;
     }
 
-    private TextBlock Section(string text, double top) => new()
+    private TextBlock Section(string text, double top) => Fixed(text, "Soft", 11, FontWeights.SemiBold, top);
+
+    /// <summary>Text that stays up between reports, so it takes its colour by name and follows the theme.</summary>
+    private TextBlock Fixed(string text, string colour, double size, FontWeight? weight = null, double top = 0)
     {
-        Text = text,
-        Foreground = Paint(_theme.Soft),
-        FontSize = 11,
-        FontWeight = FontWeights.SemiBold,
-        Margin = new Thickness(0, top, 0, 0),
-        TextTrimming = TextTrimming.CharacterEllipsis,
-    };
+        var label = Label(text, default, size, top, weight: weight);
+        label.SetResourceReference(TextBlock.ForegroundProperty, colour);
+        return label;
+    }
+
+    private void SetColours(Theme theme)
+    {
+        Resources["Surface"] = Paint(theme.Surface);
+        Resources["Raised"] = Paint(theme.Raised);
+        Resources["Ink"] = Paint(theme.Ink);
+        Resources["Soft"] = Paint(theme.Soft);
+    }
 
     private Border IconButton(string glyph, string tooltip, Action onClick, string? fontFamily = null)
     {
         var text = new TextBlock
         {
             Text = glyph,
-            Foreground = Paint(_theme.Soft),
             FontSize = glyph == "×" ? 16 : 14,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Soft");
         if (fontFamily is not null) text.FontFamily = new FontFamily(fontFamily);
         var button = new Border
         {
@@ -326,8 +311,8 @@ public sealed class UsageWindow : Window
             Cursor = Cursors.Hand,
             ToolTip = tooltip,
         };
-        button.MouseEnter += (_, _) => { button.Background = Paint(_theme.Raised); text.Foreground = Paint(_theme.Ink); };
-        button.MouseLeave += (_, _) => { button.Background = Brushes.Transparent; text.Foreground = Paint(_theme.Soft); };
+        button.MouseEnter += (_, _) => { button.SetResourceReference(Border.BackgroundProperty, "Raised"); text.SetResourceReference(TextBlock.ForegroundProperty, "Ink"); };
+        button.MouseLeave += (_, _) => { button.Background = Brushes.Transparent; text.SetResourceReference(TextBlock.ForegroundProperty, "Soft"); };
         button.MouseLeftButtonDown += (_, e) => { e.Handled = true; onClick(); };
         return button;
     }
@@ -344,11 +329,10 @@ public sealed class UsageWindow : Window
     public void Open()
     {
         _open = true;
-        _gen++;
         PlaceOnScreen();
         Show();
         Activate();
-        _status.Text = "Reading token logs…";
+        _status.Text = "Reading token usage…";
         _refresh.Start();
         Scan();
     }
@@ -373,40 +357,40 @@ public sealed class UsageWindow : Window
         }
     }
 
-    private void Scan()
+    private async void Scan()
     {
         if (_scanning) return;
         _scanning = true;
-        var gen = _gen;
-        var data = _tokenData;
-        var now = DateTimeOffset.Now;
-        var lastRender = DateTime.MinValue;
-        Task.Run(() =>
+        try
         {
-            try
+            var lastRender = DateTime.MinValue;
+            var final = await Task.Run(() => _tokenData.Read(DateTimeOffset.Now, report =>
             {
-                TokenReport final = data.Read(now, report =>
-                {
-                    if (gen != _gen) return;
-                    var at = DateTime.UtcNow;
-                    if (at - lastRender < TimeSpan.FromMilliseconds(180)) return;
-                    lastRender = at;
-                    var seq = Interlocked.Increment(ref _renderSeq);
-                    Dispatcher.BeginInvoke(DispatcherPriority.Background,
-                        () => { if (gen == _gen && _open && seq > _appliedSeq) { _appliedSeq = seq; Render(report); } });
-                });
-                if (gen != _gen) return;
+                var at = DateTime.UtcNow;
+                if (at - lastRender < TimeSpan.FromMilliseconds(180)) return;
+                lastRender = at;
                 var seq = Interlocked.Increment(ref _renderSeq);
-                Dispatcher.BeginInvoke(() => { if (gen == _gen && _open && seq > _appliedSeq) { _appliedSeq = seq; Render(final); } });
-            }
-            catch (Exception e)
-            {
-                if (gen != _gen) return;
-                var seq = Interlocked.Increment(ref _renderSeq);
-                Dispatcher.BeginInvoke(() => { if (gen == _gen && _open && seq > _appliedSeq) { _appliedSeq = seq; _status.Text = e.Message; } });
-            }
-            finally { _scanning = false; }
-        });
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, () => Draw(report, seq));
+            }));
+            Draw(final, Interlocked.Increment(ref _renderSeq));
+        }
+        finally { _scanning = false; }
+    }
+
+    private void Draw(TokenReport report, int seq)
+    {
+        if (!_open || seq <= _appliedSeq) return;
+        _appliedSeq = seq;
+        if (report.Error is { } error)
+        {
+            // Leaves the last good numbers up.
+            _status.Text = $"Can't read token usage: {error}";
+            return;
+        }
+        var agents = report.Threads.Count;
+        _status.Text = !report.Done ? $"Reading token usage… {report.Scanned} / {report.Sources}"
+            : $"Updated {DateTime.Now:h:mm tt}" + (agents > 0 ? $" · {agents} agent{(agents == 1 ? "" : "s")}" : "");
+        Render(report);
     }
 
     // ---- Rendering ----
@@ -414,25 +398,18 @@ public sealed class UsageWindow : Window
     public void ApplyTheme(Theme theme)
     {
         _theme = theme;
-        Background = Paint(theme.Surface);
-        _title.Foreground = Paint(theme.Ink);
-        _status.Foreground = Paint(theme.Soft);
+        SetColours(theme);
+        _totalBar.Set(default, theme);
         if (_report is { } report) Render(report);
     }
 
     private void Render(TokenReport report)
     {
         _report = report;
-        var agents = report.Threads.Count(t => t.AllTime.Total > 0);
-        _status.Text = !report.Done
-            ? $"Reading token logs… {report.Scanned} / {report.Files}"
-            : report.Error is { } error ? error
-            : $"Updated {DateTime.Now:h:mm tt}" + (agents > 0 ? $" · {agents} agent{(agents == 1 ? "" : "s")}" : "");
-
         var grand = new TokenBucket();
         foreach (var bucket in report.ProviderTotals.Values) grand += bucket;
         _grandTotal.Text = Format.Tokens(grand.Total);
-        _totalBar.Set(grand);
+        _totalBar.Set(grand, _theme);
         BuildLegend(grand);
         BuildTrend(report);
         BuildProviders(report, grand);
@@ -460,7 +437,7 @@ public sealed class UsageWindow : Window
     private void BuildTrend(TokenReport report)
     {
         var chart = new TrendChart(_theme, TokenData.TrendDays);
-        chart.Set(report.TodayKey, report.Days);
+        chart.Set(report.Today, report.Days);
         _trendHost.Child = chart;
     }
 
@@ -573,29 +550,4 @@ public sealed class UsageWindow : Window
         lines.Add($"Today {Format.Tokens(thread.Today.Total)} · all time {Format.Tokens(bucket.Total)}");
         return string.Join("\n", lines);
     }
-
-    // ---- Helpers ----
-
-    private static TextBlock Label(string text, Color color, double size = 13, double top = 0, double bottom = 0, bool wrap = false, FontWeight? weight = null) => new()
-    {
-        Text = text, Foreground = Paint(color), FontSize = size, Margin = new Thickness(0, top, 0, bottom),
-        FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis,
-        TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-    };
-
-    private static SolidColorBrush Paint(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
-
-    private void RoundCorners()
-    {
-        var handle = new WindowInteropHelper(this).Handle;
-        var round = 2;
-        DwmSetWindowAttribute(handle, 33, ref round, sizeof(int));
-    }
-
-    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr handle, int attr, ref int value, int size);
 }

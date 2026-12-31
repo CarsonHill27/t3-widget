@@ -11,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using static T3Widget.Ui;
 
 namespace T3Widget;
 
@@ -39,7 +40,8 @@ public sealed class WidgetWindow : Window
     private DateTime _happyUntil, _treatUntil;
     private string _drawn = "";
     private IntPtr _handle;
-    private UsageWindow? _usageWindow;
+    // Shared, because an Explorer restart replaces the widget but not the pop-out.
+    private static UsageWindow? _usageWindow;
 
     public bool IsAlive => IsWindow(_handle);
 
@@ -89,7 +91,7 @@ public sealed class WidgetWindow : Window
         _peek.Tick += (_, _) => { if (!IsMouseOver) EndPeek(); };
         SourceInitialized += (_, _) => AttachToDesktop();
         _ticker.Tick += (_, _) => Tick();
-        if (Animate) _ticker.Start();
+        _ticker.Start();
         Closed += (_, _) => { _ticker.Stop(); _peek.Stop(); };
         ApplyTheme(_theme);
     }
@@ -207,6 +209,7 @@ public sealed class WidgetWindow : Window
     public void Tick()
     {
         UpdateDog();
+        if (!Animate) return; // Checked every time, so changing the setting works straight away.
         if (Settings.Current.ShowDog) _dog.Tick();
         foreach (var dots in _dots) dots.Tick();
     }
@@ -330,20 +333,20 @@ public sealed class WidgetWindow : Window
         stats.Margin = new Thickness(0, 3, 0, 0);
         _usage.Children.Add(stats);
 
-        if (qwen.Tokens is { AllTimeTotal: > 0 } t)
+        if (qwen.Tokens is { AllTime.Total: > 0 } and var (today, allTime))
         {
             var burn = Columns(
-                Label(t.TodayTotal > 0 ? $"{Format.Tokens(t.TodayTotal)} burned today" : "0 burned today", _theme.Soft, 12),
-                Label($"{Format.Tokens(t.AllTimeTotal)} all time", _theme.Soft, 12));
+                Label(today.Total > 0 ? $"{Format.Tokens(today.Total)} burned today" : "0 burned today", _theme.Soft, 12),
+                Label($"{Format.Tokens(allTime.Total)} all time", _theme.Soft, 12));
             burn.Margin = new Thickness(0, 2, 0, 0);
             var tip = new List<string>
             {
-                $"Today: {Format.Tokens(t.TodayTotal)} tokens ({t.TodayRequests} calls)",
-                $"Input {Format.Tokens(t.TodayInput)} ({Format.Tokens(t.TodayCached)} cached), output {Format.Tokens(t.TodayOutput)} ({Format.Tokens(t.TodayThoughts)} thinking)",
+                $"Today: {Format.Tokens(today.Total)} tokens ({today.Calls} calls)",
+                $"Input {Format.Tokens(today.Input + today.CacheRead)} ({Format.Tokens(today.CacheRead)} cached), output {Format.Tokens(today.Output + today.Thinking)} ({Format.Tokens(today.Thinking)} thinking)",
             };
-            if (t.TodayDurationMs > 0)
-                tip.Add($"API time today: {Format.Span(TimeSpan.FromMilliseconds(t.TodayDurationMs))}");
-            tip.Add($"All time: {Format.Tokens(t.AllTimeTotal)} tokens ({t.AllTimeRequests} calls)");
+            if (today.DurationMs > 0)
+                tip.Add($"API time today: {Format.Span(TimeSpan.FromMilliseconds(today.DurationMs))}");
+            tip.Add($"All time: {Format.Tokens(allTime.Total)} tokens ({allTime.Calls} calls)");
             burn.ToolTip = string.Join("\n", tip);
             _usage.Children.Add(burn);
         }
@@ -413,20 +416,6 @@ public sealed class WidgetWindow : Window
         return grid;
     }
 
-    private static TextBlock Label(string text, Color color, double size = 13, double top = 0, double bottom = 0, bool wrap = false, FontWeight? weight = null) => new()
-    {
-        Text = text, Foreground = Paint(color), FontSize = size, Margin = new Thickness(0, top, 0, bottom),
-        FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis,
-        TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-    };
-
-    private static SolidColorBrush Paint(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
-
     // ---- Moving, clicking, menu ----
 
     private void DragOrOpen(object sender, MouseButtonEventArgs e)
@@ -448,7 +437,12 @@ public sealed class WidgetWindow : Window
 
     private void OpenUsage()
     {
-        _usageWindow ??= new UsageWindow(_theme);
+        if (_usageWindow is null)
+        {
+            _usageWindow = new UsageWindow(_theme);
+            // × and Escape only hide it, but Alt+F4 and the taskbar close it, and a closed window can't be shown again.
+            _usageWindow.Closed += (_, _) => _usageWindow = null;
+        }
         _usageWindow.Open();
     }
 
@@ -602,8 +596,7 @@ public sealed class WidgetWindow : Window
         SetWindowLongPtr(_handle, -20, GetWindowLongPtr(_handle, -20) | 0x80 | 0x08000000);
         // Owned by the desktop, so Show desktop (Win+D) doesn't cover it.
         SetWindowLongPtr(_handle, -8, FindWindow("Progman", null));
-        var round = 2;
-        DwmSetWindowAttribute(_handle, 33, ref round, sizeof(int));
+        RoundCorners(_handle);
         HwndSource.FromHwnd(_handle)!.AddHook(StayBehind);
         SendToBack();
     }
@@ -643,5 +636,4 @@ public sealed class WidgetWindow : Window
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, int flags);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
-    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
 }

@@ -66,7 +66,7 @@ Local Qwen also appears in the taskbar icon's hover text and quick-info menu, an
 
 Click the usage section — or **Token usage…** in the right-click menu — and a pop-out opens with what's behind the gauges: an all-provider total with a stacked bar and key, a 14-day trend, a row per provider, and a row per agent splitting its tokens into input, cache writes, cache reads, output and thinking. Hover a row for exact numbers, call counts and API time.
 
-It reads Claude Code's, Codex's and Qwen Code's own session logs while the pop-out is open, matches them to your threads, and remembers where you put it. Escape or × closes it.
+It reads the usage T3 Code records for each turn, plus Qwen Code's own usage logs, while the pop-out is open. Archived threads count too; deleted ones don't, apart from Qwen's share of the totals. It remembers where you put it. Escape or × closes it.
 
 ## How it works
 
@@ -78,7 +78,7 @@ The widget reads files T3 Code already keeps in `%USERPROFILE%\.t3` (or `T3CODE_
 | Thread status | `userdata\statev2.sqlite` | Every 2 seconds |
 | Local Qwen status | `caches\*.json`, `userdata\statev2.sqlite` and the local `strata` process | Every 2 seconds, and only when Qwen is configured, has run or has token logs |
 | Local Qwen token burn | `%USERPROFILE%\.qwen\usage\token-usage-*.jsonl` (or `QWEN_HOME`) | Every 2 seconds, re-reading only files that changed |
-| Token usage per agent | Claude Code's, Codex's and Qwen Code's session logs | Only while the token usage pop-out is open, re-reading only files that changed |
+| Token usage per agent | `userdata\statev2.sqlite`, and Qwen Code's usage logs | Every 10 seconds, only while the token usage pop-out is open |
 
 It opens these files read-only and never touches your logins. The only thing it goes online for is updates. Its own settings are in `%LOCALAPPDATA%\T3Widget`.
 

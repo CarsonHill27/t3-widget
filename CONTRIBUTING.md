@@ -25,8 +25,9 @@ You need Windows 11, T3 Code and the [.NET 10 SDK](https://dotnet.microsoft.com/
    & "$env:TEMP\t3widget-test\T3Widget.exe"
    ```
 
-4. Add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
-5. Open a pull request that says what changed and how you checked it. Add a screenshot if it looks different.
+4. Run the tests: `dotnet test tests/T3Widget.Tests`.
+5. Add a line to [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
+6. Open a pull request that says what changed and how you checked it. Add a screenshot if it looks different.
 
 If your change alters how the widget looks, refresh `docs/screenshot.png` with made-up thread and project data. When you check a change by hand, look at the local Qwen section too, or confirm it stays hidden when Qwen isn't set up and has no recorded runs.
 
@@ -43,6 +44,6 @@ A theme is one entry in `Theme.cs`: a name, its colours and a breed. A new breed
 1. Try the build yourself. The updater only undoes a release that won't start, not one with bugs.
 2. In `CHANGELOG.md`, move "Unreleased" under the new version and date.
 3. Raise `<Version>` in `T3Widget.csproj`.
-4. Push to `main`. GitHub Actions builds the exe and publishes the release.
+4. Push to `main`. GitHub Actions runs the tests, builds the exe and publishes the release.
 
 Widgets check for updates about 30 seconds after they start and then every six hours. To fix a bad release, publish a higher version. Widgets never go back to a lower one.

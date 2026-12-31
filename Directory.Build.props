@@ -1,7 +1,7 @@
 <Project>
   <!-- Keep build scratch out of this OneDrive-synced folder. -->
   <PropertyGroup>
-    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\T3Widget\build\obj\</BaseIntermediateOutputPath>
-    <BaseOutputPath>$(LOCALAPPDATA)\T3Widget\build\bin\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(LOCALAPPDATA)\T3Widget\build\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(LOCALAPPDATA)\T3Widget\build\bin\$(MSBuildProjectName)\</BaseOutputPath>
   </PropertyGroup>
 </Project>

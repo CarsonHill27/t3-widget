@@ -58,9 +58,9 @@ The widget also shows the state of local Qwen Code, if you use it. It's worked o
 - **Runs and context,** from `userdata\statev2.sqlite`:
   - Run counts come from `orchestration_v2_projection_runs`, skipping `rolled_back` runs and counting subagent runs too. A run counts as Qwen when its provider instance or selected model contains "qwen". Active runs are `running`, `waiting`, `preparing`, `starting` or `queued` on a thread that isn't deleted. "Today" and "failed today" use the local calendar day of `requested_at`.
   - Background tasks and context usage come from `orchestration_v2_projection_provider_threads`: a thread has a background task when its `pendingBackgroundTasks` list isn't empty and no run of it is active, and context usage comes from the newest active Qwen provider thread, falling back to the newest one with both values set.
-  - "Needs you" counts pending requests in `orchestration_v2_projection_runtime_requests` on non-deleted threads whose latest non-rolled-back run is Qwen.
+  - "Needs you" counts pending requests in `orchestration_v2_projection_runtime_requests` on threads that aren't deleted, archived or settled and whose latest non-rolled-back run is Qwen.
 - **Server readiness.** The widget checks for a local `strata` process when Qwen is configured, has run or has token logs.
-- **Token burn,** from `%USERPROFILE%\.qwen\usage\token-usage-*.jsonl` (or `QWEN_HOME`; when `T3CODE_HOME` is set without `QWEN_HOME`, it looks in `<T3CODE_HOME>\.qwen` so test data stays isolated). Files are opened read-only with `FileShare.ReadWrite | FileShare.Delete` and cached per `(LastWriteTimeUtc, Length)` as daily buckets (`localDate`, falling back to `timestamp`). Blank or half-written trailing lines are skipped, and `totalTokens` falls back to `inputTokens + outputTokens`.
+- **Token burn,** from `%USERPROFILE%\.qwen\usage\token-usage-*.jsonl` (or `QWEN_HOME`; when `T3CODE_HOME` is set without `QWEN_HOME`, it looks in `<T3CODE_HOME>\.qwen` so test data stays isolated). Files are opened read-only with `FileShare.ReadWrite | FileShare.Delete` and cached per `(LastWriteTimeUtc, Length)` as daily buckets (`localDate`, falling back to `timestamp`). Blank or half-written trailing lines are skipped, and the total is `inputTokens + outputTokens`.
 
 The state label is the first match of: `1 needs you` or `N need you` (pending requests), `N running` (active runs), `N background` (background tasks), `Ready` (the `strata` process exists), or `Idle`.
 
@@ -72,17 +72,20 @@ The database is opened once per refresh — read-only, with pooling off — and 
 
 ## Token usage
 
-The token usage pop-out — click the usage section, or **Token usage…** in the menu — reads the agents' own session logs and matches them to threads. It only scans while the window is open, every 10 seconds and on demand, and re-reads a file only when its timestamp or size changes. Files are opened read-only with `FileShare.ReadWrite | FileShare.Delete`; a locked or half-written file keeps its last good totals, and a line that fails to parse is skipped.
+The token usage pop-out opens when you click the usage section or choose **Token usage…** in the menu. It only reads while it's open, every 10 seconds and on demand.
 
-Threads map to sessions through `nativeThreadRef.nativeId` in `orchestration_v2_projection_provider_threads.payload_json`. Claude and Codex keep one log per session, so a file counts for at most one thread. Qwen's usage files hold many sessions, told apart by `sessionId`; sessions that map to no thread still count towards Qwen's total.
-
-| Provider | Logs | What counts |
+| Provider | Source | What counts |
 | --- | --- | --- |
-| Claude Code | `%USERPROFILE%\.claude\projects\**\*.jsonl` | `assistant` lines' `message.usage`: `input_tokens` is fresh input, cache writes and reads are separate fields, and thinking is part of `output_tokens` |
-| Codex | `%USERPROFILE%\.codex\sessions\rollout-*.jsonl` | `token_count` events' `last_token_usage`: cached input sits inside `input_tokens`, so fresh input subtracts `cached_input_tokens`, and reasoning is part of output |
-| Qwen Code | `%USERPROFILE%\.qwen\usage\token-usage-*.jsonl` | Cached tokens sit inside `inputTokens` and thinking inside `outputTokens`; `apiDurationMs` adds API time |
+| Claude, Codex, Antigravity | `turnTokenUsage` in `orchestration_v2_projection_provider_turns.payload_json` | `inputTokens` includes `cachedInputTokens` and `cacheCreationTokens`, so fresh input is what's left without them. `outputTokens` includes `reasoningTokens` |
+| Qwen Code | The usage logs described under [Local Qwen](#local-qwen), because T3 Code records no usage for it | `inputTokens` includes `cachedTokens`, and `outputTokens` includes `thoughtsTokens`. `apiDurationMs` gives the API time |
 
-The home folders follow the widget's usual rules: `T3CODE_HOME` moves test data to `<T3CODE_HOME>\.claude` and `<T3CODE_HOME>\.codex`, a cache entry's group key (`claude:home:…` or `codex:home:…`) wins over the profile folder, and `CODEX_HOME` is honoured for Codex. Days come from each line's `timestamp` in local time, with Qwen preferring its own `localDate`.
+The parts never overlap, so they add up to the total. Turns belong to the local day they started on, and Qwen's calls to their `localDate`.
+
+Qwen's logs hold many sessions, told apart by `sessionId`. A session belongs to the thread whose `nativeThreadRef.nativeId` in `orchestration_v2_projection_provider_threads` matches. Sessions with no thread, such as ones run outside T3 Code, still count towards Qwen's total.
+
+Archived threads count, because their tokens were still used. Deleted threads don't have a row. Their Qwen sessions stay in Qwen's total, but other providers' turns in them aren't counted.
+
+If the database can't be read, the pop-out says so and keeps the last good numbers up.
 
 ## Headline
 

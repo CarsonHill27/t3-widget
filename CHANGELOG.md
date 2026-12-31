@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the token usage pop-out not opening again after being closed with Alt+F4 or from the taskbar.
+- Fixed parts of the pop-out keeping the old colours after a theme change.
+- The pop-out now counts archived threads, so archiving one no longer lowers the totals or the 14-day trend.
+- Fixed the pop-out's progress count, and the wait of up to 10 seconds when it was reopened during a scan. If T3 Code's database can't be read, it says so instead of showing no data.
+- Turning off Windows' **Animation effects** now stops the dog and the working dots without a restart.
+- Local Qwen no longer says it needs you because of an archived or settled thread.
+- A crash while saving can no longer wipe the widget's settings.
+- Corrected the docs: the pop-out reads Claude's and Codex's usage from T3 Code's database, not from their session logs. The 1.6.0 notes below got this wrong.
+- Added automated tests, which must pass before a release is published.
+
 ## 1.6.3 (2026-12-31)
 
 - Fixed a session gauge reading "0% used" right after its window rolled over while another window of the same provider was used up: while a used-up window holds the provider back, every gauge now stays at **Limit reached** until the last used-up window resets.

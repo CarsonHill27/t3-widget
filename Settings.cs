@@ -19,7 +19,9 @@ public sealed record Settings(double? Left = null, double? Top = null, bool OnTo
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(settings));
+            // Written beside the real file and swapped in, so a crash partway can't lose the settings.
+            File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(settings));
+            File.Move(FilePath + ".tmp", FilePath, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Changed?.Invoke();

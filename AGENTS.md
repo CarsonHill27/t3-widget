@@ -20,6 +20,7 @@ Local Qwen (`Qwen Code`, registered as `acpRegistry_qwen_code`, running locally 
 
 ```powershell
 dotnet build -c Release
+dotnet test tests/T3Widget.Tests
 dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 & "$env:TEMP\t3widget-test\T3Widget.exe"
 ```
@@ -27,7 +28,7 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 - Only one widget runs at a time. A second one exits silently, so quit the running one first.
 - `app\` is ignored by Git, and `app\T3Widget.exe` may be the copy someone uses every day. Publish test builds somewhere else.
 - Build scratch goes to `%LOCALAPPDATA%\T3Widget\build` (see `Directory.Build.props`), because this folder may be synced by OneDrive.
-- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`. When `T3CODE_HOME` is set without `QWEN_HOME`, Qwen token logs are read from `<T3CODE_HOME>\.qwen\usage` instead of `%USERPROFILE%\.qwen\usage`, and the usage pop-out's Claude and Codex logs from `<T3CODE_HOME>\.claude` and `<T3CODE_HOME>\.codex`.
+- Set `T3CODE_HOME` to point the widget at a folder of made-up data. It needs `caches\*.json`, `userdata\statev2.sqlite` and `userdata\server-runtime.json`. When `T3CODE_HOME` is set without `QWEN_HOME`, Qwen token logs are read from `<T3CODE_HOME>\.qwen\usage` instead of `%USERPROFILE%\.qwen\usage`.
 - `T3CODE_HOME` doesn't move the widget's own settings. Those are always in `%LOCALAPPDATA%\T3Widget\settings.json`, so back that file up before testing anything that changes them.
 - Launching with `Start-Process` from a non-interactive or agent shell can exit the widget when the shell closes. Launch through Explorer instead to keep it running on the desktop: `Start-Process explorer.exe -ArgumentList '"<path-to-T3Widget.exe>"'`.
 
@@ -37,20 +38,23 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 | --- | --- |
 | `App.cs` | Start-up, the refresh loop and the update flow |
 | `T3Data.cs` | Reads T3 Code's files, works out thread status, pace and local Qwen's state, and formats times |
-| `TokenData.cs` | Reads Claude Code's, Codex's and Qwen Code's session logs, and totals tokens per thread and day |
+| `TokenData.cs` | Totals tokens per thread, provider and day, from T3 Code's database and the Qwen logs |
+| `QwenLogs.cs` | Reads Qwen Code's usage logs, for both `T3Data.cs` and `TokenData.cs` |
 | `WidgetWindow.cs` | The widget's layout, menu, dragging, the local Qwen section, and staying on the desktop |
 | `UsageWindow.cs` | The token usage pop-out: totals, a 14-day trend, and provider and per-agent breakdowns |
 | `TrayIcon.cs` | The dog by the clock: image, dot, hover text and clicks, including local Qwen's state |
 | `Dog.cs` | Pixel art and animation for the four breeds |
+| `Ui.cs` | Labels, brushes and rounded corners shared by both windows |
 | `Visuals.cs` | Gauges, working dots and confetti |
 | `Theme.cs` | Colours for each theme, and which dog goes with it |
 | `MenuStyle.cs` | The look of the right-click menu |
 | `Settings.cs` | Loads and saves settings |
 | `Updater.cs` | Finds, checks, installs and rolls back releases |
+| `tests/T3Widget.Tests` | Automated tests, using made-up data in a temporary folder |
 
 ## Conventions
 
-- Keep dependencies to `Microsoft.Data.Sqlite`. WinForms is only there for the taskbar icon.
+- Keep the widget's dependencies to `Microsoft.Data.Sqlite`. The test project also uses xUnit. WinForms is only there for the taskbar icon.
 - The interface is built in C#, not XAML, apart from the menu template.
 - Every theme is dark. That was the owner's choice, so don't add a light one.
 - Solid amber (`Theme.Alert`) means "an agent needs you" and nothing else.
@@ -63,8 +67,9 @@ dotnet publish -c Release -o "$env:TEMP\t3widget-test"
 
 ## Before you say it's done
 
-There are no automated tests in the repo yet, so check by hand and say what you did and didn't check:
+The automated tests cover thread status, limits, token totals and the updater's checks and rollback. They don't cover the windows, so check those by hand and say what you did and didn't check:
 
+- `dotnet test tests/T3Widget.Tests` passes. Add a test when you change something it covers.
 - It builds with no warnings.
 - You ran it and looked at it, in every theme if you changed how something looks.
 - Status changes: try made-up data covering needs you, working, background task, finished, failed, stopped, settled, snoozed and subagent threads.
