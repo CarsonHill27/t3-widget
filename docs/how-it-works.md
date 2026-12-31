@@ -1,6 +1,6 @@
 # How it works
 
-T3 Widget has no server and no account. Every two seconds it reads a few files T3 Code keeps on your PC, and it redraws if something changed. These notes cover version 1.6.1.
+T3 Widget has no server and no account. Every two seconds it reads a few files T3 Code keeps on your PC, and it redraws if something changed. These notes cover version 1.6.2.
 
 T3 Code doesn't document these files, so all of this comes from looking at version 0.1.18. If an update breaks the widget, start here.
 
